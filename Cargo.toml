@@ -21,10 +21,10 @@ categories = ["command-line-utilities", "filesystem", "network-programming"]
 
 [workspace.dependencies]
 # Internal crates
-t3-telemetry = { path = "crates/t3-telemetry" }
-t3-s3-client = { path = "crates/t3-s3-client" }
-t3-storage = { path = "crates/t3-storage" }
-t3-core = { path = "crates/t3-core" }
+t3-telemetry = { version = "0.2.0", path = "crates/t3-telemetry" }
+t3-s3-client = { version = "0.2.0", path = "crates/t3-s3-client" }
+t3-storage = { version = "0.2.0", path = "crates/t3-storage" }
+t3-core = { version = "0.2.0", path = "crates/t3-core" }
 
 # Async & HTTP runtime
 tokio = { version = "1.43", features = ["full"] }
