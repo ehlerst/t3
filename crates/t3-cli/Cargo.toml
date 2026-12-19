@@ -4,6 +4,12 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+documentation.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "t3 (Turbo 3) — Blazing-fast S3 CLI and drop-in s5cmd successor in Rust"
 
 [[bin]]

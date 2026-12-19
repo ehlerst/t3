@@ -4,6 +4,12 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+documentation.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "High-throughput S3 data-plane client with cached SigV4 signing, multi-endpoint load balancing, and connection pooling"
 
 [dependencies]

@@ -7,14 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-19
+
 ### Added
 - Pinned Rust toolchain to `1.100.1` (`rust-toolchain.toml`, `Cargo.toml` `rust-version`, and GitHub Actions workflows).
 - Pinned all GitHub Actions across `.github/workflows/` to immutable 40-character commit SHAs and added `.github/dependabot.yml`.
-- Added `CHANGELOG.md`.
+- Added `CHANGELOG.md` and workspace crates.io metadata inheritance across all crates.
 
 ### Changed
 - **MSRV & Edition:** Updated workspace to Rust `1.100.1`, Edition `2024`, and updated `Cargo.lock` dependencies.
-- Temporarily disabled the `crates-io` publish job in `.github/workflows/release.yml` while finalizing workspace crate publishing strategy.
 
 ## [0.2.0] - 2026-11-22
 
@@ -45,7 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial release of `t3` (Turbo 3) S3 CLI and parallel sync engine with `x86_64` and `aarch64` Linux/macOS release binaries.
 
-[Unreleased]: https://github.com/ehlerst/t3/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/ehlerst/t3/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/ehlerst/t3/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ehlerst/t3/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/ehlerst/t3/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/ehlerst/t3/compare/v0.1.1...v0.1.2

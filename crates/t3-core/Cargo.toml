@@ -4,6 +4,12 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+documentation.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "Core execution engine, glob/DFA filter, speculative prefix fan-out lister, sync engine, and run batch scheduler for t3"
 
 [dependencies]
