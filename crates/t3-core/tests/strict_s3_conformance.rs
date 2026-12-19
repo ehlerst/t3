@@ -1,8 +1,8 @@
+use axum::Router;
 use axum::body::Body;
 use axum::extract::{OriginalUri, Path as AxumPath, Query, State};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
-use axum::Router;
 use base64::Engine;
 use bytes::Bytes;
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
@@ -11,14 +11,14 @@ use md5::{Digest as Md5Digest, Md5};
 use std::collections::HashMap;
 use std::fs;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use t3_core::{
-    classify_error_exit_code, parse_duration_secs, CopyOptions, RmOptions, SyncOptions, T3Engine,
-    T3ExitCode, TarCompression,
+    CopyOptions, RmOptions, SyncOptions, T3Engine, T3ExitCode, TarCompression,
+    classify_error_exit_code, parse_duration_secs,
 };
 use t3_s3_client::{AwsCredentials, ResolvedConfig, S3Client, SigV4Signer};
-use t3_storage::{compute_adaptive_part_size, ResumeTracker};
+use t3_storage::{ResumeTracker, compute_adaptive_part_size};
 use t3_telemetry::{LogLevel, OutputContext};
 
 #[derive(Clone)]
@@ -76,10 +76,10 @@ fn compute_md5_hex(data: &[u8]) -> String {
 fn extract_user_metadata(headers: &HeaderMap) -> HashMap<String, String> {
     let mut map = HashMap::new();
     for (k, v) in headers.iter() {
-        if let Some(stripped) = k.as_str().strip_prefix("x-amz-meta-") {
-            if let Ok(val) = v.to_str() {
-                map.insert(stripped.to_string(), val.to_string());
-            }
+        if let Some(stripped) = k.as_str().strip_prefix("x-amz-meta-")
+            && let Ok(val) = v.to_str()
+        {
+            map.insert(stripped.to_string(), val.to_string());
         }
     }
     map
@@ -600,24 +600,23 @@ async fn strict_object_get(
 
     if let Some(range_str) = headers.get("range").and_then(|v| v.to_str().ok()) {
         state.range_get_requests.fetch_add(1, Ordering::SeqCst);
-        if let Some(spec) = range_str.strip_prefix("bytes=") {
-            if let Some((s, e)) = spec.split_once('-') {
-                if let (Ok(start), Ok(end)) = (s.parse::<usize>(), e.parse::<usize>()) {
-                    let total = obj.data.len();
-                    let end_clamped = end.min(total.saturating_sub(1));
-                    let slice = obj.data.slice(start..=end_clamped);
-                    return Response::builder()
-                        .status(StatusCode::PARTIAL_CONTENT)
-                        .header("content-length", slice.len().to_string())
-                        .header(
-                            "content-range",
-                            format!("bytes {start}-{end_clamped}/{total}"),
-                        )
-                        .header("etag", format!("\"{}\"", obj.etag))
-                        .body(Body::from(slice))
-                        .unwrap();
-                }
-            }
+        if let Some(spec) = range_str.strip_prefix("bytes=")
+            && let Some((s, e)) = spec.split_once('-')
+            && let (Ok(start), Ok(end)) = (s.parse::<usize>(), e.parse::<usize>())
+        {
+            let total = obj.data.len();
+            let end_clamped = end.min(total.saturating_sub(1));
+            let slice = obj.data.slice(start..=end_clamped);
+            return Response::builder()
+                .status(StatusCode::PARTIAL_CONTENT)
+                .header("content-length", slice.len().to_string())
+                .header(
+                    "content-range",
+                    format!("bytes {start}-{end_clamped}/{total}"),
+                )
+                .header("etag", format!("\"{}\"", obj.etag))
+                .body(Body::from(slice))
+                .unwrap();
         }
     }
 

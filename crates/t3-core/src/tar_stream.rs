@@ -1,6 +1,6 @@
 use crate::engine::{CopyOptions, T3Engine};
 use crate::filter::GlobFilter;
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use bytes::Bytes;
 use std::fs::{self, File};
 use std::io::{Cursor, Read, Write};
@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 use t3_s3_client::CompletedPartInfo;
 use t3_storage::{safe_join, sanitize_relative_path, walk_local_files};
-use tokio::sync::{mpsc, Semaphore};
+use tokio::sync::{Semaphore, mpsc};
 use tokio::task::JoinSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -14,6 +14,7 @@
 [![Release](https://github.com/ehlerst/t3/actions/workflows/release.yml/badge.svg)](https://github.com/ehlerst/t3/releases/latest)
 [![Website](https://img.shields.io/badge/website-ehlerst.github.io%2Ft3-orange.svg)](https://ehlerst.github.io/t3/)
 [![License](https://img.shields.io/badge/license-MIT%2FApache--2.0-blue.svg)](LICENSE)
+[![Changelog](https://img.shields.io/badge/changelog-Keep%20a%20Changelog-brightgreen.svg)](CHANGELOG.md)
 
 `t3` (**Turbo 3**) is an ultra-fast, memory-safe S3 CLI and sync engine written in pure Rust. Built as the sister project to [RustStack](https://github.com/ehlerst/ruststack), `t3` is engineered to outperform both `peak/s5cmd` (Go) and the official `aws s3` CLI (Python) across startup latency, small-object IOPS, large multipart transfers, and peak RSS memory usage.
 

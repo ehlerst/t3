@@ -1,15 +1,15 @@
+use axum::Router;
 use axum::body::Body;
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::Response;
-use axum::Router;
 use bytes::Bytes;
 use dashmap::DashMap;
 use std::collections::HashMap;
 use std::fs;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use t3_core::{CopyOptions, DuOptions, LsOptions, SyncOptions, T3Engine};
 use t3_s3_client::{ConfigOverrides, ResolvedConfig, S3Client};
 use t3_telemetry::{LogLevel, OutputContext};
@@ -349,20 +349,18 @@ async fn object_get(
             .body(Body::empty())
             .unwrap();
     };
-    if let Some(range_str) = headers.get("range").and_then(|v| v.to_str().ok()) {
-        if let Some(spec) = range_str.strip_prefix("bytes=") {
-            if let Some((s, e)) = spec.split_once('-') {
-                if let (Ok(start), Ok(end)) = (s.parse::<usize>(), e.parse::<usize>()) {
-                    let end_clamped = end.min(data.len().saturating_sub(1));
-                    let slice = data.slice(start..=end_clamped);
-                    return Response::builder()
-                        .status(StatusCode::PARTIAL_CONTENT)
-                        .header("content-length", slice.len().to_string())
-                        .body(Body::from(slice))
-                        .unwrap();
-                }
-            }
-        }
+    if let Some(range_str) = headers.get("range").and_then(|v| v.to_str().ok())
+        && let Some(spec) = range_str.strip_prefix("bytes=")
+        && let Some((s, e)) = spec.split_once('-')
+        && let (Ok(start), Ok(end)) = (s.parse::<usize>(), e.parse::<usize>())
+    {
+        let end_clamped = end.min(data.len().saturating_sub(1));
+        let slice = data.slice(start..=end_clamped);
+        return Response::builder()
+            .status(StatusCode::PARTIAL_CONTENT)
+            .header("content-length", slice.len().to_string())
+            .body(Body::from(slice))
+            .unwrap();
     }
     Response::builder()
         .status(StatusCode::OK)
@@ -436,19 +434,25 @@ async fn test_full_s3_lifecycle_multipart_sync_and_security() {
         .unwrap();
 
     assert!(output.stats.snapshot().retries >= 2);
-    assert!(mock_state
-        .objects
-        .contains_key(&("test-bucket".to_string(), "dir/hello.txt".to_string())));
-    assert!(mock_state
-        .objects
-        .contains_key(&("test-bucket".to_string(), "dir/empty.txt".to_string())));
+    assert!(
+        mock_state
+            .objects
+            .contains_key(&("test-bucket".to_string(), "dir/hello.txt".to_string()))
+    );
+    assert!(
+        mock_state
+            .objects
+            .contains_key(&("test-bucket".to_string(), "dir/empty.txt".to_string()))
+    );
     assert!(mock_state.objects.contains_key(&(
         "test-bucket".to_string(),
         "dir/hello_copied.txt".to_string()
     )));
-    assert!(!mock_state
-        .objects
-        .contains_key(&("test-bucket".to_string(), "dir/skip.tmp".to_string())));
+    assert!(
+        !mock_state
+            .objects
+            .contains_key(&("test-bucket".to_string(), "dir/skip.tmp".to_string()))
+    );
 
     // 3. Large Multipart Upload (12 MiB with 5 MiB part size -> 3 parts) & Multipart S3-to-S3 Copy & Parallel Range Download
     let large_path = tmp_src.path().join("large.bin");
@@ -519,12 +523,16 @@ async fn test_full_s3_lifecycle_multipart_sync_and_security() {
         .unwrap();
 
     // stale.txt was deleted, keep_me.secret was preserved because it matched --exclude!
-    assert!(!mock_state
-        .objects
-        .contains_key(&("test-bucket".to_string(), "dir/stale.txt".to_string())));
-    assert!(mock_state
-        .objects
-        .contains_key(&("test-bucket".to_string(), "dir/keep_me.secret".to_string())));
+    assert!(
+        !mock_state
+            .objects
+            .contains_key(&("test-bucket".to_string(), "dir/stale.txt".to_string()))
+    );
+    assert!(
+        mock_state
+            .objects
+            .contains_key(&("test-bucket".to_string(), "dir/keep_me.secret".to_string()))
+    );
 
     // 5. Security: Path Traversal Protection (Fixes s5cmd CVE / #872)
     let res = engine

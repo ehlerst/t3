@@ -11,10 +11,12 @@ members = [
 
 [workspace.package]
 version = "0.2.0"
-edition = "2021"
+edition = "2024"
+rust-version = "1.100.1"
 authors = ["RustStack Contributors"]
 license = "Apache-2.0 OR MIT"
 repository = "https://github.com/ehlerst/t3"
+documentation = "https://ehlerst.github.io/t3/"
 readme = "README.md"
 keywords = ["s3", "s5cmd", "aws", "cli", "sync"]
 categories = ["command-line-utilities", "filesystem", "network-programming"]

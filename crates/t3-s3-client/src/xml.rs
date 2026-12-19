@@ -2,8 +2,8 @@ use crate::types::{
     BucketInfo, CompletedPartInfo, DeleteObjectsOutput, ListObjectsPage, ObjectInfo, S3ClientError,
 };
 use chrono::{DateTime, Utc};
-use quick_xml::events::Event;
 use quick_xml::Reader;
+use quick_xml::events::Event;
 
 pub fn parse_list_buckets(xml: &[u8]) -> Result<Vec<BucketInfo>, S3ClientError> {
     let mut reader = Reader::from_reader(xml);

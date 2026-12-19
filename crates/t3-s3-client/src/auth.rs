@@ -260,10 +260,10 @@ fn resolve_profile_credentials(
             }
         }
 
-        if let Some(cmd) = sec.get("credential_process").filter(|s| !s.is_empty()) {
-            if let Some(creds) = resolve_credential_process(cmd) {
-                return Some(creds);
-            }
+        if let Some(cmd) = sec.get("credential_process").filter(|s| !s.is_empty())
+            && let Some(creds) = resolve_credential_process(cmd)
+        {
+            return Some(creds);
         }
     }
     None
@@ -545,18 +545,14 @@ pub fn parse_ini_section(path: &Path, target_section: &str) -> Option<HashMap<St
             }
             continue;
         }
-        if current_section == target_section {
-            if let Some((k, v)) = line.split_once('=') {
-                map.insert(k.trim().to_string(), v.trim().to_string());
-            }
+        if current_section == target_section
+            && let Some((k, v)) = line.split_once('=')
+        {
+            map.insert(k.trim().to_string(), v.trim().to_string());
         }
     }
 
-    if found {
-        Some(map)
-    } else {
-        None
-    }
+    if found { Some(map) } else { None }
 }
 
 #[cfg(test)]
@@ -688,27 +684,30 @@ endpoint_url = http://localhost:4566
                     let body = match step {
                         0 => {
                             assert!(req.starts_with("PUT /latest/api/token"));
-                            assert!(req
-                                .to_ascii_lowercase()
-                                .contains("x-aws-ec2-metadata-token-ttl-seconds: 21600"));
+                            assert!(
+                                req.to_ascii_lowercase()
+                                    .contains("x-aws-ec2-metadata-token-ttl-seconds: 21600")
+                            );
                             "IMDSV2_SESSION_TOKEN_XYZ".to_string()
                         }
                         1 => {
                             assert!(
                                 req.starts_with("GET /latest/meta-data/iam/security-credentials/")
                             );
-                            assert!(req
-                                .to_ascii_lowercase()
-                                .contains("x-aws-ec2-metadata-token: imdsv2_session_token_xyz"));
+                            assert!(
+                                req.to_ascii_lowercase()
+                                    .contains("x-aws-ec2-metadata-token: imdsv2_session_token_xyz")
+                            );
                             "ec2-highperf-s3-role\n".to_string()
                         }
                         _ => {
                             assert!(req.starts_with(
                                 "GET /latest/meta-data/iam/security-credentials/ec2-highperf-s3-role"
                             ));
-                            assert!(req
-                                .to_ascii_lowercase()
-                                .contains("x-aws-ec2-metadata-token: imdsv2_session_token_xyz"));
+                            assert!(
+                                req.to_ascii_lowercase()
+                                    .contains("x-aws-ec2-metadata-token: imdsv2_session_token_xyz")
+                            );
                             r#"{
                                 "Code": "Success",
                                 "Type": "AWS-HMAC",

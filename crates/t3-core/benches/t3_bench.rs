@@ -1,5 +1,5 @@
-use criterion::{black_box, criterion_group, criterion_main, Criterion};
-use t3_core::{split_wildcard, GlobFilter, SelectQuery};
+use criterion::{Criterion, black_box, criterion_group, criterion_main};
+use t3_core::{GlobFilter, SelectQuery, split_wildcard};
 use t3_storage::sanitize_relative_path;
 
 fn bench_t3_core(c: &mut Criterion) {

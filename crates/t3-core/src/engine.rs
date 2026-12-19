@@ -1,9 +1,9 @@
 use crate::filter::{FilterError, GlobFilter};
-use crate::lister::{compute_rel_key, stream_matching_s3_objects, MatchedS3Object};
+use crate::lister::{MatchedS3Object, compute_rel_key, stream_matching_s3_objects};
 use crate::select::SelectQuery;
-use crate::tar_stream::{tar_download_s3_to_dir, tar_upload_dir_to_s3, TarCompression};
-use crate::uri::{compute_destination_key, split_wildcard, StorageLocation, UriError};
-use anyhow::{anyhow, bail, Context, Result};
+use crate::tar_stream::{TarCompression, tar_download_s3_to_dir, tar_upload_dir_to_s3};
+use crate::uri::{StorageLocation, UriError, compute_destination_key, split_wildcard};
+use anyhow::{Context, Result, anyhow, bail};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use dashmap::DashMap;
@@ -15,12 +15,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use t3_s3_client::{CompletedPartInfo, ObjectInfo, PutObjectOptions, S3Client, S3ClientError};
 use t3_storage::{
+    BufferPool, DirCache, PositionalReader, PreallocatedWriter, ResumeTracker, StorageError,
     compute_adaptive_part_size, read_file_bytes, safe_join, sanitize_relative_path,
-    walk_local_files, BufferPool, DirCache, PositionalReader, PreallocatedWriter, ResumeTracker,
-    StorageError,
+    walk_local_files,
 };
-use t3_telemetry::{format_bytes, OutputContext};
-use tokio::sync::{mpsc, Semaphore};
+use t3_telemetry::{OutputContext, format_bytes};
+use tokio::sync::{Semaphore, mpsc};
 use tokio::task::JoinSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,15 +54,15 @@ pub fn classify_error_exit_code(err: &anyhow::Error) -> T3ExitCode {
         {
             return T3ExitCode::UsageError;
         }
-        if let Some(StorageError::Io { source, .. }) = cause.downcast_ref::<StorageError>() {
-            if source.kind() == std::io::ErrorKind::NotFound {
-                return T3ExitCode::NotFound;
-            }
+        if let Some(StorageError::Io { source, .. }) = cause.downcast_ref::<StorageError>()
+            && source.kind() == std::io::ErrorKind::NotFound
+        {
+            return T3ExitCode::NotFound;
         }
-        if let Some(io_err) = cause.downcast_ref::<std::io::Error>() {
-            if io_err.kind() == std::io::ErrorKind::NotFound {
-                return T3ExitCode::NotFound;
-            }
+        if let Some(io_err) = cause.downcast_ref::<std::io::Error>()
+            && io_err.kind() == std::io::ErrorKind::NotFound
+        {
+            return T3ExitCode::NotFound;
         }
     }
     T3ExitCode::GeneralError
@@ -867,11 +867,11 @@ impl T3Engine {
                         let mut batch: Vec<(String, Option<String>)> = Vec::with_capacity(1000);
                         while let Some(res) = rx.recv().await {
                             let matched = res?;
-                            if let Some(cutoff_dt) = cutoff {
-                                if matched.info.last_modified.is_none_or(|lm| lm >= cutoff_dt) {
-                                    self.output.stats.record_skipped(1);
-                                    continue;
-                                }
+                            if let Some(cutoff_dt) = cutoff
+                                && matched.info.last_modified.is_none_or(|lm| lm >= cutoff_dt)
+                            {
+                                self.output.stats.record_skipped(1);
+                                continue;
                             }
                             batch.push((matched.info.key, matched.info.version_id));
                             if batch.len() >= 1000 {
@@ -909,10 +909,10 @@ impl T3Engine {
 
         let mut first_err = None;
         while let Some(res) = set.join_next().await {
-            if let Err(e) = res? {
-                if first_err.is_none() {
-                    first_err = Some(e);
-                }
+            if let Err(e) = res?
+                && first_err.is_none()
+            {
+                first_err = Some(e);
             }
         }
         if let Some(e) = first_err {
@@ -1018,7 +1018,9 @@ impl T3Engine {
                 },
             ) => {
                 if dst_key.is_empty() {
-                    bail!("tar-sync destination S3 URI must include an object key (e.g. s3://bucket/cache.tar.lz4)");
+                    bail!(
+                        "tar-sync destination S3 URI must include an object key (e.g. s3://bucket/cache.tar.lz4)"
+                    );
                 }
                 tar_upload_dir_to_s3(self, &src_dir, &dst_bucket, &dst_key, opts).await
             }
@@ -1289,10 +1291,10 @@ impl T3Engine {
                     let final_dst = if dst_is_dir {
                         safe_join(dst_path, rel_name)?
                     } else {
-                        if let Some(rel) = dst_path.to_str() {
-                            if rel.contains("..") {
-                                let _ = sanitize_relative_path(rel)?;
-                            }
+                        if let Some(rel) = dst_path.to_str()
+                            && rel.contains("..")
+                        {
+                            let _ = sanitize_relative_path(rel)?;
                         }
                         dst_path.to_path_buf()
                     };
@@ -1516,27 +1518,28 @@ impl T3Engine {
     ) -> Result<()> {
         let sp = split_wildcard(src_key, opts.raw);
 
-        if !sp.has_glob && !src_key.is_empty() && !src_key.ends_with('/') {
-            if let Ok(head) = self
+        if !sp.has_glob
+            && !src_key.is_empty()
+            && !src_key.ends_with('/')
+            && let Ok(head) = self
                 .s3
                 .head_object(src_bucket, src_key, opts.version_id.as_deref())
                 .await
-            {
-                let rel_name = src_key.rsplit('/').next().unwrap_or(src_key);
-                let target_key = compute_destination_key(dst_key, rel_name, opts.flatten, false);
-                return self
-                    .copy_single_s3_object(
-                        src_bucket,
-                        src_key,
-                        head.content_length,
-                        head.last_modified,
-                        dst_bucket,
-                        &target_key,
-                        opts,
-                        op_label,
-                    )
-                    .await;
-            }
+        {
+            let rel_name = src_key.rsplit('/').next().unwrap_or(src_key);
+            let target_key = compute_destination_key(dst_key, rel_name, opts.flatten, false);
+            return self
+                .copy_single_s3_object(
+                    src_bucket,
+                    src_key,
+                    head.content_length,
+                    head.last_modified,
+                    dst_bucket,
+                    &target_key,
+                    opts,
+                    op_label,
+                )
+                .await;
         }
 
         let (tx, mut rx) = mpsc::channel(512);
@@ -1756,12 +1759,11 @@ impl T3Engine {
                 if opts.if_size_differ && dst_head.content_length != src_size {
                     return Ok(true);
                 }
-                if opts.if_source_newer {
-                    if let (Some(sm), Some(dm)) = (src_mtime, dst_head.last_modified) {
-                        if sm > dm {
-                            return Ok(true);
-                        }
-                    }
+                if opts.if_source_newer
+                    && let (Some(sm), Some(dm)) = (src_mtime, dst_head.last_modified)
+                    && sm > dm
+                {
+                    return Ok(true);
                 }
                 Ok(false)
             }
@@ -1789,12 +1791,12 @@ impl T3Engine {
         if opts.if_size_differ && meta.len() != src_size {
             return true;
         }
-        if opts.if_source_newer {
-            if let (Some(sm), Ok(dm_sys)) = (src_mtime, meta.modified()) {
-                let dm = DateTime::<Utc>::from(dm_sys);
-                if sm > dm {
-                    return true;
-                }
+        if opts.if_source_newer
+            && let (Some(sm), Ok(dm_sys)) = (src_mtime, meta.modified())
+        {
+            let dm = DateTime::<Utc>::from(dm_sys);
+            if sm > dm {
+                return true;
             }
         }
         false
@@ -1926,11 +1928,11 @@ impl T3Engine {
                 if seen_rel_keys.contains_key(&rel_key) {
                     continue;
                 }
-                if let Some(cutoff_dt) = protect_newer_cutoff {
-                    if dst_item.modified.is_some_and(|lm| lm > cutoff_dt) {
-                        self.output.stats.record_skipped(1);
-                        continue;
-                    }
+                if let Some(cutoff_dt) = protect_newer_cutoff
+                    && dst_item.modified.is_some_and(|lm| lm > cutoff_dt)
+                {
+                    self.output.stats.record_skipped(1);
+                    continue;
                 }
                 match dst_item.origin {
                     SyncOrigin::S3 { bucket, key } => {

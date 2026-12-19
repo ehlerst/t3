@@ -41,11 +41,7 @@ pub fn parse_run_line(line: &str) -> Option<Vec<String>> {
         args.push(current);
     }
 
-    if args.is_empty() {
-        None
-    } else {
-        Some(args)
-    }
+    if args.is_empty() { None } else { Some(args) }
 }
 
 #[cfg(test)]

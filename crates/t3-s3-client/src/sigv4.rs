@@ -23,10 +23,11 @@ impl SigV4Signer {
     fn derive_signing_key(&self, secret: &str, date_stamp: &str, region: &str) -> [u8; 32] {
         {
             let guard = self.cached_key.read();
-            if let Some((ref d, ref r, key)) = *guard {
-                if d == date_stamp && r == region {
-                    return key;
-                }
+            if let Some((ref d, ref r, key)) = *guard
+                && d == date_stamp
+                && r == region
+            {
+                return key;
             }
         }
 
@@ -64,10 +65,10 @@ impl SigV4Signer {
         headers.insert("x-amz-date", amz_date.parse().unwrap());
         headers.insert("x-amz-content-sha256", payload_hash.parse().unwrap());
 
-        if let Some(ref token) = creds.session_token {
-            if let Ok(val) = token.parse() {
-                headers.insert("x-amz-security-token", val);
-            }
+        if let Some(ref token) = creds.session_token
+            && let Ok(val) = token.parse()
+        {
+            headers.insert("x-amz-security-token", val);
         }
 
         let mut signed_headers: Vec<(&str, String)> = headers

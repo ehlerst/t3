@@ -66,20 +66,21 @@ impl GlobFilter {
 
     #[inline]
     pub fn matches(&self, full_key: &str, rel_key: &str) -> bool {
-        if let Some(ref eg) = self.exact_glob {
-            if !eg.is_match(full_key) {
-                return false;
-            }
+        if let Some(ref eg) = self.exact_glob
+            && !eg.is_match(full_key)
+        {
+            return false;
         }
-        if let Some(ref exc) = self.exclude_set {
-            if exc.is_match(rel_key) || exc.is_match(full_key) {
-                return false;
-            }
+        if let Some(ref exc) = self.exclude_set
+            && (exc.is_match(rel_key) || exc.is_match(full_key))
+        {
+            return false;
         }
-        if let Some(ref inc) = self.include_set {
-            if !inc.is_match(rel_key) && !inc.is_match(full_key) {
-                return false;
-            }
+        if let Some(ref inc) = self.include_set
+            && !inc.is_match(rel_key)
+            && !inc.is_match(full_key)
+        {
+            return false;
         }
         true
     }

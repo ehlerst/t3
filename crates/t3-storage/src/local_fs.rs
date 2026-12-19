@@ -209,31 +209,25 @@ impl ResumeTracker {
         resume_enabled: bool,
     ) -> (Self, bool) {
         let (part_file_path, meta_file_path) = Self::part_paths_for(dst_file);
-        if resume_enabled {
-            if let (Ok(file_meta), Ok(meta_bytes)) =
+        if resume_enabled
+            && let (Ok(file_meta), Ok(meta_bytes)) =
                 (fs::metadata(&part_file_path), fs::read(&meta_file_path))
-            {
-                if file_meta.len() == total_size {
-                    if let Ok(saved) = serde_json::from_slice::<PartResumeMeta>(&meta_bytes) {
-                        let etag_matches = match (&saved.etag, &etag) {
-                            (Some(a), Some(b)) => a == b,
-                            _ => true,
-                        };
-                        if saved.total_size == total_size
-                            && saved.part_size == part_size
-                            && etag_matches
-                        {
-                            return (
-                                Self {
-                                    part_file_path,
-                                    meta_file_path,
-                                    meta: Arc::new(parking_lot::Mutex::new(saved)),
-                                },
-                                true,
-                            );
-                        }
-                    }
-                }
+            && file_meta.len() == total_size
+            && let Ok(saved) = serde_json::from_slice::<PartResumeMeta>(&meta_bytes)
+        {
+            let etag_matches = match (&saved.etag, &etag) {
+                (Some(a), Some(b)) => a == b,
+                _ => true,
+            };
+            if saved.total_size == total_size && saved.part_size == part_size && etag_matches {
+                return (
+                    Self {
+                        part_file_path,
+                        meta_file_path,
+                        meta: Arc::new(parking_lot::Mutex::new(saved)),
+                    },
+                    true,
+                );
             }
         }
 
