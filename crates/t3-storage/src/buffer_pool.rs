@@ -64,13 +64,13 @@ impl PooledBuffer {
 
 impl Drop for PooledBuffer {
     fn drop(&mut self) {
-        if let Some(mut b) = self.buf.take() {
-            if b.capacity() <= self.pool.slab_size * 2 {
-                b.clear();
-                let mut list = self.pool.free_list.lock();
-                if list.len() < 128 {
-                    list.push(b);
-                }
+        if let Some(mut b) = self.buf.take()
+            && b.capacity() <= self.pool.slab_size * 2
+        {
+            b.clear();
+            let mut list = self.pool.free_list.lock();
+            if list.len() < 128 {
+                list.push(b);
             }
         }
     }

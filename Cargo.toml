@@ -10,21 +10,23 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.0"
-edition = "2021"
+version = "0.3.0"
+edition = "2024"
+rust-version = "1.100.1"
 authors = ["RustStack Contributors"]
 license = "Apache-2.0 OR MIT"
 repository = "https://github.com/ehlerst/t3"
+documentation = "https://ehlerst.github.io/t3/"
 readme = "README.md"
 keywords = ["s3", "s5cmd", "aws", "cli", "sync"]
 categories = ["command-line-utilities", "filesystem", "network-programming"]
 
 [workspace.dependencies]
 # Internal crates
-t3-telemetry = { version = "0.2.0", path = "crates/t3-telemetry" }
-t3-s3-client = { version = "0.2.0", path = "crates/t3-s3-client" }
-t3-storage = { version = "0.2.0", path = "crates/t3-storage" }
-t3-core = { version = "0.2.0", path = "crates/t3-core" }
+t3-telemetry = { version = "0.3.0", path = "crates/t3-telemetry" }
+t3-s3-client = { version = "0.3.0", path = "crates/t3-s3-client" }
+t3-storage = { version = "0.3.0", path = "crates/t3-storage" }
+t3-core = { version = "0.3.0", path = "crates/t3-core" }
 
 # Async & HTTP runtime
 tokio = { version = "1.43", features = ["full"] }

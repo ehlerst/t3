@@ -106,10 +106,10 @@ impl SelectQuery {
                 let val = Value::Object(obj);
                 if self.matches_where(&val) {
                     results.push(self.project(&val, out_csv));
-                    if let Some(lim) = self.limit {
-                        if results.len() >= lim {
-                            break;
-                        }
+                    if let Some(lim) = self.limit
+                        && results.len() >= lim
+                    {
+                        break;
                     }
                 }
             }
@@ -119,14 +119,14 @@ impl SelectQuery {
                 if trimmed.is_empty() {
                     continue;
                 }
-                if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
-                    if self.matches_where(&val) {
-                        results.push(self.project(&val, out_csv));
-                        if let Some(lim) = self.limit {
-                            if results.len() >= lim {
-                                break;
-                            }
-                        }
+                if let Ok(val) = serde_json::from_str::<Value>(trimmed)
+                    && self.matches_where(&val)
+                {
+                    results.push(self.project(&val, out_csv));
+                    if let Some(lim) = self.limit
+                        && results.len() >= lim
+                    {
+                        break;
                     }
                 }
             }
@@ -135,7 +135,7 @@ impl SelectQuery {
     }
 
     fn matches_where(&self, row: &Value) -> bool {
-        let (Some(ref field), Some(ref op), Some(ref target)) =
+        let (Some(field), Some(op), Some(target)) =
             (&self.where_field, &self.where_op, &self.where_val)
         else {
             return true;
@@ -175,14 +175,12 @@ impl SelectQuery {
         let all_cols =
             self.columns.is_empty() || (self.columns.len() == 1 && self.columns[0] == "*");
         if all_cols {
-            if out_csv {
-                if let Some(obj) = row.as_object() {
-                    return obj
-                        .values()
-                        .map(val_to_csv_cell)
-                        .collect::<Vec<_>>()
-                        .join(",");
-                }
+            if out_csv && let Some(obj) = row.as_object() {
+                return obj
+                    .values()
+                    .map(val_to_csv_cell)
+                    .collect::<Vec<_>>()
+                    .join(",");
             }
             return serde_json::to_string(row).unwrap_or_default();
         }

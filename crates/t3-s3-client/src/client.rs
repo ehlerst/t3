@@ -1,5 +1,5 @@
 use crate::auth::ResolvedConfig;
-use crate::sigv4::{aws_uri_encode, sha256_hex, SigV4Signer};
+use crate::sigv4::{SigV4Signer, aws_uri_encode, sha256_hex};
 use crate::types::{
     BucketInfo, CompletedPartInfo, DeleteObjectsOutput, ListObjectsPage, ObjectHead,
     PutObjectOptions, S3ClientError,
@@ -11,8 +11,8 @@ use chrono::Utc;
 use http::{HeaderMap, HeaderName, HeaderValue, Method};
 use md5::{Digest as Md5Digest, Md5};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use t3_telemetry::TelemetryStats;
 use tokio::sync::Semaphore;
@@ -148,32 +148,31 @@ impl S3Client {
                 headers.insert(http::header::CONTENT_LENGTH, HeaderValue::from(body.len()));
             }
 
-            if let Some(ref payer) = self.config.request_payer {
-                if let Ok(val) = HeaderValue::from_str(payer) {
-                    headers.insert("x-amz-request-payer", val);
-                }
+            if let Some(ref payer) = self.config.request_payer
+                && let Ok(val) = HeaderValue::from_str(payer)
+            {
+                headers.insert("x-amz-request-payer", val);
             }
 
-            if !self.config.no_sign_request {
-                if let Some(ref creds) = self.config.credentials {
-                    let payload_hash = if self.config.unsigned_payload {
-                        "UNSIGNED-PAYLOAD".to_string()
-                    } else if body.is_empty() {
-                        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-                            .to_string()
-                    } else {
-                        sha256_hex(&body)
-                    };
-                    self.signer.sign_request(
-                        method.as_str(),
-                        &url,
-                        &mut headers,
-                        &payload_hash,
-                        creds,
-                        &active_region,
-                        Utc::now(),
-                    );
-                }
+            if !self.config.no_sign_request
+                && let Some(ref creds) = self.config.credentials
+            {
+                let payload_hash = if self.config.unsigned_payload {
+                    "UNSIGNED-PAYLOAD".to_string()
+                } else if body.is_empty() {
+                    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855".to_string()
+                } else {
+                    sha256_hex(&body)
+                };
+                self.signer.sign_request(
+                    method.as_str(),
+                    &url,
+                    &mut headers,
+                    &payload_hash,
+                    creds,
+                    &active_region,
+                    Utc::now(),
+                );
             }
 
             let req = self
@@ -357,15 +356,15 @@ impl S3Client {
         let max_keys_str = max_keys.to_string();
         let mut query = Vec::with_capacity(6);
         if self.config.use_list_objects_v1 {
-            if let Some(p) = prefix {
-                if !p.is_empty() {
-                    query.push(("prefix", p));
-                }
+            if let Some(p) = prefix
+                && !p.is_empty()
+            {
+                query.push(("prefix", p));
             }
-            if let Some(d) = delimiter {
-                if !d.is_empty() {
-                    query.push(("delimiter", d));
-                }
+            if let Some(d) = delimiter
+                && !d.is_empty()
+            {
+                query.push(("delimiter", d));
             }
             if let Some(marker) = continuation_token {
                 query.push(("marker", marker));
@@ -373,15 +372,15 @@ impl S3Client {
             query.push(("max-keys", &max_keys_str));
         } else {
             query.push(("list-type", "2"));
-            if let Some(p) = prefix {
-                if !p.is_empty() {
-                    query.push(("prefix", p));
-                }
+            if let Some(p) = prefix
+                && !p.is_empty()
+            {
+                query.push(("prefix", p));
             }
-            if let Some(d) = delimiter {
-                if !d.is_empty() {
-                    query.push(("delimiter", d));
-                }
+            if let Some(d) = delimiter
+                && !d.is_empty()
+            {
+                query.push(("delimiter", d));
             }
             if let Some(tok) = continuation_token {
                 query.push(("continuation-token", tok));
@@ -410,10 +409,10 @@ impl S3Client {
         version_id_marker: Option<&str>,
     ) -> Result<ListObjectsPage, S3ClientError> {
         let mut query = vec![("versions", "")];
-        if let Some(p) = prefix {
-            if !p.is_empty() {
-                query.push(("prefix", p));
-            }
+        if let Some(p) = prefix
+            && !p.is_empty()
+        {
+            query.push(("prefix", p));
         }
         if let Some(km) = key_marker {
             query.push(("key-marker", km));
@@ -546,29 +545,29 @@ impl S3Client {
             };
             let mut headers = HeaderMap::new();
 
-            if let Some(ref payer) = self.config.request_payer {
-                if let Ok(val) = HeaderValue::from_str(payer) {
-                    headers.insert("x-amz-request-payer", val);
-                }
+            if let Some(ref payer) = self.config.request_payer
+                && let Ok(val) = HeaderValue::from_str(payer)
+            {
+                headers.insert("x-amz-request-payer", val);
             }
 
-            if !self.config.no_sign_request {
-                if let Some(ref creds) = self.config.credentials {
-                    let payload_hash = if self.config.unsigned_payload {
-                        "UNSIGNED-PAYLOAD"
-                    } else {
-                        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-                    };
-                    self.signer.sign_request(
-                        "GET",
-                        &url,
-                        &mut headers,
-                        payload_hash,
-                        creds,
-                        &active_region,
-                        Utc::now(),
-                    );
-                }
+            if !self.config.no_sign_request
+                && let Some(ref creds) = self.config.credentials
+            {
+                let payload_hash = if self.config.unsigned_payload {
+                    "UNSIGNED-PAYLOAD"
+                } else {
+                    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                };
+                self.signer.sign_request(
+                    "GET",
+                    &url,
+                    &mut headers,
+                    payload_hash,
+                    creds,
+                    &active_region,
+                    Utc::now(),
+                );
             }
 
             let req = self.http.request(Method::GET, url.clone()).headers(headers);
@@ -975,10 +974,10 @@ fn extract_object_head(headers: &HeaderMap) -> ObjectHead {
     let mut metadata = HashMap::new();
     for (k, v) in headers.iter() {
         let name = k.as_str();
-        if let Some(stripped) = name.strip_prefix("x-amz-meta-") {
-            if let Ok(val_str) = v.to_str() {
-                metadata.insert(stripped.to_string(), val_str.to_string());
-            }
+        if let Some(stripped) = name.strip_prefix("x-amz-meta-")
+            && let Ok(val_str) = v.to_str()
+        {
+            metadata.insert(stripped.to_string(), val_str.to_string());
         }
     }
 
@@ -999,10 +998,10 @@ fn extract_object_head(headers: &HeaderMap) -> ObjectHead {
 fn build_put_headers(opts: &PutObjectOptions) -> HeaderMap {
     let mut headers = HeaderMap::new();
     let mut insert_opt = |name: &'static str, val_opt: &Option<String>| {
-        if let Some(ref s) = val_opt {
-            if let Ok(v) = HeaderValue::from_str(s) {
-                headers.insert(name, v);
-            }
+        if let Some(s) = val_opt
+            && let Ok(v) = HeaderValue::from_str(s)
+        {
+            headers.insert(name, v);
         }
     };
 

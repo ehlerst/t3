@@ -1,8 +1,8 @@
+use axum::Router;
 use axum::body::Body;
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::Response;
-use axum::Router;
 use bytes::Bytes;
 use chrono::Utc;
 use clap::Parser;
@@ -15,13 +15,13 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use t3_core::{
-    sanitize_url_for_bench, split_wildcard, CopyOptions, GlobFilter, RmOptions, SelectQuery,
-    SyncOptions, T3Engine,
+    CopyOptions, GlobFilter, RmOptions, SelectQuery, SyncOptions, T3Engine, sanitize_url_for_bench,
+    split_wildcard,
 };
 use t3_s3_client::sigv4::SigV4Signer;
 use t3_s3_client::xml;
 use t3_s3_client::{AwsCredentials, ConfigOverrides, ResolvedConfig, S3Client};
-use t3_storage::{sanitize_relative_path, DirCache, PositionalReader, PreallocatedWriter};
+use t3_storage::{DirCache, PositionalReader, PreallocatedWriter, sanitize_relative_path};
 use t3_telemetry::{LogLevel, OutputContext};
 use url::Url;
 
@@ -490,20 +490,18 @@ async fn handle_obj_get(
             .body(Body::empty())
             .unwrap();
     };
-    if let Some(range_str) = headers.get("range").and_then(|v| v.to_str().ok()) {
-        if let Some(spec) = range_str.strip_prefix("bytes=") {
-            if let Some((s, e)) = spec.split_once('-') {
-                if let (Ok(start), Ok(end)) = (s.parse::<usize>(), e.parse::<usize>()) {
-                    let end_clamped = end.min(data.len().saturating_sub(1));
-                    let slice = data.slice(start..=end_clamped);
-                    return Response::builder()
-                        .status(StatusCode::PARTIAL_CONTENT)
-                        .header("content-length", slice.len().to_string())
-                        .body(Body::from(slice))
-                        .unwrap();
-                }
-            }
-        }
+    if let Some(range_str) = headers.get("range").and_then(|v| v.to_str().ok())
+        && let Some(spec) = range_str.strip_prefix("bytes=")
+        && let Some((s, e)) = spec.split_once('-')
+        && let (Ok(start), Ok(end)) = (s.parse::<usize>(), e.parse::<usize>())
+    {
+        let end_clamped = end.min(data.len().saturating_sub(1));
+        let slice = data.slice(start..=end_clamped);
+        return Response::builder()
+            .status(StatusCode::PARTIAL_CONTENT)
+            .header("content-length", slice.len().to_string())
+            .body(Body::from(slice))
+            .unwrap();
     }
     Response::builder()
         .status(StatusCode::OK)
@@ -734,10 +732,10 @@ async fn main() {
     };
 
     if let Some(ref path) = opts.output {
-        if let Some(parent) = std::path::Path::new(path).parent() {
-            if !parent.as_os_str().is_empty() {
-                let _ = fs::create_dir_all(parent);
-            }
+        if let Some(parent) = std::path::Path::new(path).parent()
+            && !parent.as_os_str().is_empty()
+        {
+            let _ = fs::create_dir_all(parent);
         }
         let mut f = File::create(path).unwrap();
         f.write_all(formatted.as_bytes()).unwrap();

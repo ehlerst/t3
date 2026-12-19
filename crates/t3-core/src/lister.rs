@@ -3,7 +3,7 @@ use crate::uri::split_wildcard;
 use std::sync::Arc;
 use t3_s3_client::{ObjectInfo, S3Client, S3ClientError};
 use t3_telemetry::TelemetryStats;
-use tokio::sync::{mpsc, Semaphore};
+use tokio::sync::{Semaphore, mpsc};
 use tokio::task::JoinSet;
 
 #[derive(Debug, Clone)]
@@ -96,41 +96,40 @@ pub async fn stream_matching_s3_objects(
     }
 
     // Speculative Prefix Fan-Out for deep wildcard hierarchies (e.g. `logs/2026/*/*.parquet`)
-    if sp.can_fanout_delimiter {
-        if let Ok(first_page) = client
+    if sp.can_fanout_delimiter
+        && let Ok(first_page) = client
             .list_objects_page(&bucket, Some(&sp.root_prefix), Some("/"), None, 1000)
             .await
-        {
-            if !first_page.common_prefixes.is_empty() && !first_page.is_truncated {
-                if let Some(ref st) = stats {
-                    st.record_listed(first_page.objects.len() as u64);
-                }
-                for obj in first_page.objects {
-                    let rel_key = compute_rel_key(&obj.key, &sp.root_prefix);
-                    if filter.matches(&obj.key, &rel_key) {
-                        let _ = tx.send(Ok(MatchedS3Object { info: obj, rel_key })).await;
-                    }
-                }
-
-                let sem = Arc::new(Semaphore::new(32));
-                let mut set = JoinSet::new();
-                for sub_prefix in first_page.common_prefixes {
-                    let c = client.clone();
-                    let b = bucket.clone();
-                    let root_p = sp.root_prefix.clone();
-                    let flt = filter.clone();
-                    let st = stats.clone();
-                    let sender = tx.clone();
-                    let s = sem.clone();
-                    set.spawn(async move {
-                        let _permit = s.acquire().await;
-                        paginate_prefix(c, b, sub_prefix, root_p, false, flt, st, sender).await;
-                    });
-                }
-                while set.join_next().await.is_some() {}
-                return;
+        && !first_page.common_prefixes.is_empty()
+        && !first_page.is_truncated
+    {
+        if let Some(ref st) = stats {
+            st.record_listed(first_page.objects.len() as u64);
+        }
+        for obj in first_page.objects {
+            let rel_key = compute_rel_key(&obj.key, &sp.root_prefix);
+            if filter.matches(&obj.key, &rel_key) {
+                let _ = tx.send(Ok(MatchedS3Object { info: obj, rel_key })).await;
             }
         }
+
+        let sem = Arc::new(Semaphore::new(32));
+        let mut set = JoinSet::new();
+        for sub_prefix in first_page.common_prefixes {
+            let c = client.clone();
+            let b = bucket.clone();
+            let root_p = sp.root_prefix.clone();
+            let flt = filter.clone();
+            let st = stats.clone();
+            let sender = tx.clone();
+            let s = sem.clone();
+            set.spawn(async move {
+                let _permit = s.acquire().await;
+                paginate_prefix(c, b, sub_prefix, root_p, false, flt, st, sender).await;
+            });
+        }
+        while set.join_next().await.is_some() {}
+        return;
     }
 
     paginate_prefix(

@@ -1,4 +1,4 @@
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 use clap::{Args, Parser, Subcommand};
 use std::collections::HashMap;
 use std::fs;
@@ -6,8 +6,8 @@ use std::io::{self, BufRead};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use t3_core::{
-    classify_error_exit_code, parse_duration_secs, parse_run_line, CopyOptions, DuOptions,
-    FilterError, LsOptions, RmOptions, SyncOptions, T3Engine, T3ExitCode, TarCompression,
+    CopyOptions, DuOptions, FilterError, LsOptions, RmOptions, SyncOptions, T3Engine, T3ExitCode,
+    TarCompression, classify_error_exit_code, parse_duration_secs, parse_run_line,
 };
 use t3_s3_client::{ConfigOverrides, PutObjectOptions, ResolvedConfig, S3Client};
 use t3_telemetry::{LogLevel, OutputContext};
