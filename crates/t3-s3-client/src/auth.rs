@@ -58,6 +58,7 @@ impl ResolvedConfig {
     /// 4. Shared credentials and config files (`~/.aws/credentials`, `~/.aws/config`, including profile `role_arn` + `web_identity_token_file`)
     /// 5. EKS Pod Identity / ECS Container Credentials (`AWS_CONTAINER_CREDENTIALS_FULL_URI` / `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`)
     /// 6. Local S3 emulator default (`test` / `test`)
+    #[optimize(size)]
     pub fn resolve(overrides: &ConfigOverrides) -> Self {
         let profile = overrides
             .profile
@@ -191,6 +192,7 @@ fn non_empty_env(key: &str) -> Option<String> {
 }
 
 /// 1. Standard AWS environment variables (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` / `AWS_SECURITY_TOKEN`).
+#[optimize(size)]
 pub fn resolve_env_credentials() -> Option<AwsCredentials> {
     let ak = non_empty_env("AWS_ACCESS_KEY_ID")?;
     let sk = non_empty_env("AWS_SECRET_ACCESS_KEY")?;
@@ -203,6 +205,7 @@ pub fn resolve_env_credentials() -> Option<AwsCredentials> {
 }
 
 /// 2. Amazon EKS IRSA (IAM Roles for Service Accounts) via `AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE`.
+#[optimize(size)]
 pub fn resolve_irsa_from_env(sts_endpoint: &str, no_verify_ssl: bool) -> Option<AwsCredentials> {
     let role_arn = non_empty_env("AWS_ROLE_ARN")?;
     let token_file = non_empty_env("AWS_WEB_IDENTITY_TOKEN_FILE")?;
@@ -217,6 +220,7 @@ pub fn resolve_irsa_from_env(sts_endpoint: &str, no_verify_ssl: bool) -> Option<
 }
 
 /// 3. Shared credentials / config profile (static keys or `role_arn` + `web_identity_token_file`).
+#[optimize(size)]
 fn resolve_profile_credentials(
     file_creds: Option<&HashMap<String, String>>,
     file_config: Option<&HashMap<String, String>>,

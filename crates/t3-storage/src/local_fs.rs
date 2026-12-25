@@ -33,6 +33,7 @@ impl DirCache {
         }
     }
 
+    #[optimize(speed)]
     pub fn ensure_parent(&self, file_path: &Path) -> Result<(), StorageError> {
         let Some(parent) = file_path.parent() else {
             return Ok(());
@@ -51,6 +52,7 @@ impl DirCache {
 
 /// Validates and normalizes a relative S3 key so it can never escape a destination directory
 /// via `..` (`Component::ParentDir`) or root injection (fixes s5cmd issue #872).
+#[optimize(speed)]
 pub fn sanitize_relative_path(rel_key: &str) -> Result<PathBuf, StorageError> {
     let trimmed = rel_key.trim_start_matches('/');
     if trimmed.is_empty() {
@@ -103,6 +105,7 @@ pub fn sanitize_relative_path(rel_key: &str) -> Result<PathBuf, StorageError> {
     Ok(clean)
 }
 
+#[optimize(speed)]
 pub fn safe_join(base_dir: &Path, rel_key: &str) -> Result<PathBuf, StorageError> {
     let clean_rel = sanitize_relative_path(rel_key)?;
     Ok(base_dir.join(clean_rel))
@@ -154,6 +157,7 @@ impl PreallocatedWriter {
         })
     }
 
+    #[optimize(speed)]
     #[inline]
     pub fn write_at(&self, offset: u64, data: &[u8]) -> Result<(), StorageError> {
         self.file
@@ -172,6 +176,7 @@ pub const MAX_S3_PARTS: u64 = 10_000;
 /// Adaptive part sizing by object size:
 /// - Files <= 16 MiB take the single-PUT / single-GET fast path (returns 16 MiB threshold).
 /// - Larger files scale from 16 MiB -> 32 MiB -> 64 MiB -> 128+ MiB while keeping part count <= 10,000.
+#[optimize(speed)]
 pub fn compute_adaptive_part_size(total_size: u64, explicit_part_size_bytes: Option<u64>) -> u64 {
     if let Some(exp) = explicit_part_size_bytes {
         let base = exp.max(MIN_S3_PART_SIZE);
@@ -324,6 +329,7 @@ impl PositionalReader {
         self.size
     }
 
+    #[optimize(speed)]
     #[inline]
     pub fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), StorageError> {
         self.file
@@ -336,6 +342,7 @@ impl PositionalReader {
 
     /// Reads exactly `len` bytes starting at `offset` directly into `buf`'s uninitialized spare
     /// capacity via `libc::pread`, avoiding a redundant `memset(0)` before the kernel copy.
+    #[optimize(speed)]
     pub fn read_exact_at_into_vec<A: std::alloc::Allocator>(
         &self,
         offset: u64,
@@ -416,6 +423,7 @@ impl Drop for MmapRegion {
 
 /// Reads a local file into `Bytes`, using zero-copy `mmap` (`PROT_READ, MAP_SHARED`) for files
 /// >= 256 KiB to avoid anonymous heap allocation and redundant page-cache-to-userspace copies.
+#[optimize(speed)]
 pub fn read_file_bytes(path: &Path, size_hint: u64) -> Result<Bytes, StorageError> {
     if size_hint == 0 {
         let data = fs::read(path).map_err(|e| StorageError::Io {

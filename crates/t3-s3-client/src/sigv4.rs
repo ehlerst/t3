@@ -13,6 +13,7 @@ const HEX_LOWER: &[u8; 16] = b"0123456789abcdef";
 const HEX_UPPER: &[u8; 16] = b"0123456789ABCDEF";
 
 /// Formats a UTC timestamp into stack-allocated `YYYYMMDDTHHMMSSZ` (16 ASCII bytes).
+#[optimize(speed)]
 #[inline]
 fn format_amz_date(now: DateTime<Utc>) -> [u8; 16] {
     let year = now.year() as u32;
@@ -41,6 +42,7 @@ fn format_amz_date(now: DateTime<Utc>) -> [u8; 16] {
     ]
 }
 
+#[optimize(speed)]
 #[inline]
 fn hex_encode_32(bytes: &[u8; 32]) -> [u8; 64] {
     let mut out = [0u8; 64];
@@ -63,6 +65,7 @@ impl SigV4Signer {
         }
     }
 
+    #[optimize(speed)]
     fn derive_signing_key(&self, secret: &str, date_stamp: &str, region: &str) -> [u8; 32] {
         {
             let guard = self.cached_key.read();
@@ -88,6 +91,7 @@ impl SigV4Signer {
         k_signing
     }
 
+    #[optimize(speed)]
     #[allow(clippy::too_many_arguments)]
     pub fn sign_request(
         &self,
@@ -135,10 +139,13 @@ impl SigV4Signer {
         let canonical_query = canonicalize_query(url.query());
 
         // Stream canonical request directly into SHA-256 without allocating a full canonical
-        // request string or cloning header value strings.
+        // request string or cloning header value strings. Use a stack buffer for the common
+        // case of <= 12 signed headers to avoid a heap Vec allocation per request.
         let mut signed_headers_str = String::with_capacity(64);
         let canonical_hash_hex = {
-            let mut signed_headers: Vec<(&str, &str)> = Vec::with_capacity(headers.len());
+            let mut stack_headers: [(&str, &str); 12] = [("", ""); 12];
+            let mut stack_len = 0usize;
+            let mut heap_headers: Vec<(&str, &str)> = Vec::new();
             for (k, v) in headers.iter() {
                 let name = k.as_str();
                 if (name == "host"
@@ -149,10 +156,25 @@ impl SigV4Signer {
                     || name == "if-none-match")
                     && let Ok(s) = v.to_str()
                 {
-                    signed_headers.push((name, s.trim()));
+                    let pair = (name, s.trim());
+                    if !heap_headers.is_empty() {
+                        heap_headers.push(pair);
+                    } else if stack_len < stack_headers.len() {
+                        stack_headers[stack_len] = pair;
+                        stack_len += 1;
+                    } else {
+                        heap_headers.reserve(headers.len());
+                        heap_headers.extend_from_slice(&stack_headers);
+                        heap_headers.push(pair);
+                    }
                 }
             }
-            signed_headers.sort_unstable_by(|a, b| a.0.cmp(b.0));
+            let signed_slice: &mut [(&str, &str)] = if heap_headers.is_empty() {
+                &mut stack_headers[..stack_len]
+            } else {
+                &mut heap_headers[..]
+            };
+            signed_slice.sort_unstable_by(|a, b| a.0.cmp(b.0));
 
             let mut hasher = Sha256::new();
             hasher.update(method.as_bytes());
@@ -162,7 +184,7 @@ impl SigV4Signer {
             hasher.update(canonical_query.as_bytes());
             hasher.update(b"\n");
 
-            for (i, (k, v)) in signed_headers.iter().enumerate() {
+            for (i, (k, v)) in signed_slice.iter().enumerate() {
                 hasher.update(k.as_bytes());
                 hasher.update(b":");
                 hasher.update(v.as_bytes());
@@ -211,6 +233,7 @@ impl SigV4Signer {
         );
     }
 
+    #[optimize(speed)]
     pub fn presign_url(
         &self,
         method: &str,
@@ -292,6 +315,7 @@ impl SigV4Signer {
         url.into()
     }
 
+    #[optimize(size)]
     #[allow(clippy::too_many_arguments)]
     pub fn verify_request_signature(
         &self,
@@ -387,6 +411,7 @@ impl SigV4Signer {
     }
 }
 
+#[optimize(speed)]
 fn canonicalize_query(query: Option<&str>) -> String {
     let Some(q) = query else {
         return String::new();
@@ -410,6 +435,7 @@ fn canonicalize_query(query: Option<&str>) -> String {
     out
 }
 
+#[optimize(speed)]
 pub fn aws_uri_encode(input: &str) -> String {
     let mut out = String::with_capacity(input.len() + 8);
     for b in input.bytes() {
@@ -424,6 +450,7 @@ pub fn aws_uri_encode(input: &str) -> String {
     out
 }
 
+#[optimize(speed)]
 #[inline]
 pub fn sha256_hex(data: &[u8]) -> String {
     let mut hasher = Sha256::new();
@@ -434,6 +461,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
     unsafe { String::from_utf8_unchecked(hex_bytes.to_vec()) }
 }
 
+#[optimize(speed)]
 #[inline]
 fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
     let mut mac = HmacSha256::new_from_slice(key).expect("HMAC accepts any key length");

@@ -33,6 +33,7 @@ pub struct S3Client {
 }
 
 impl S3Client {
+    #[optimize(size)]
     pub fn new(
         config: ResolvedConfig,
         stats: Option<Arc<TelemetryStats>>,
@@ -64,6 +65,7 @@ impl S3Client {
         &self.config
     }
 
+    #[optimize(size)]
     pub fn with_endpoint(
         &self,
         endpoint: &str,
@@ -77,6 +79,7 @@ impl S3Client {
         Self::new(cfg, self.stats.clone())
     }
 
+    #[optimize(speed)]
     #[inline]
     fn next_endpoint(&self) -> &str {
         let eps = &self.config.endpoints;
@@ -88,6 +91,7 @@ impl S3Client {
         }
     }
 
+    #[optimize(speed)]
     fn build_url(
         &self,
         bucket: Option<&str>,
@@ -125,6 +129,8 @@ impl S3Client {
         Ok(url)
     }
 
+    #[optimize(speed)]
+    #[inline]
     async fn execute_raw(
         &self,
         method: Method,

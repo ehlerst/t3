@@ -663,6 +663,7 @@ async fn main() -> ExitCode {
     ExitCode::from(exit_code.as_u8())
 }
 
+#[optimize(size)]
 fn command_metadata(cmd: &Commands) -> (&'static str, bool) {
     match cmd {
         Commands::Cp(a) => ("cp", a.dst == "-"),
@@ -686,6 +687,7 @@ fn command_metadata(cmd: &Commands) -> (&'static str, bool) {
     }
 }
 
+#[optimize(size)]
 async fn execute_command(engine: &T3Engine, cmd: &Commands) -> Result<()> {
     match cmd {
         Commands::Run(args) => execute_run_batch(engine, args.file.as_deref()).await,
@@ -693,6 +695,7 @@ async fn execute_command(engine: &T3Engine, cmd: &Commands) -> Result<()> {
     }
 }
 
+#[optimize(size)]
 async fn execute_single_command(engine: &T3Engine, cmd: &Commands) -> Result<()> {
     match cmd {
         Commands::Cp(args) => {
@@ -818,6 +821,7 @@ async fn execute_single_command(engine: &T3Engine, cmd: &Commands) -> Result<()>
     }
 }
 
+#[optimize(size)]
 async fn execute_run_batch(engine: &T3Engine, file: Option<&str>) -> Result<()> {
     let content = match file {
         Some(path) if path != "-" => fs::read_to_string(path)?,
@@ -866,6 +870,7 @@ async fn execute_run_batch(engine: &T3Engine, file: Option<&str>) -> Result<()> 
     Ok(())
 }
 
+#[optimize(size)]
 fn print_completion_script(shell: &str) {
     println!(
         "# Shell completion for t3 ({shell})\ncomplete -W \"cp mv sync ls rm run cat pipe head du mb rb presign select bucket-version version\" t3 s5cmd"

@@ -38,6 +38,7 @@ pub struct SelectQuery {
 }
 
 impl SelectQuery {
+    #[optimize(size)]
     pub fn parse(sql: &str) -> Self {
         let normalized = sql.trim().trim_end_matches(';');
         let upper = normalized.to_ascii_uppercase();
@@ -116,6 +117,7 @@ impl SelectQuery {
         }
     }
 
+    #[optimize(speed)]
     pub fn execute_on_bytes(
         &self,
         data: &[u8],
@@ -174,6 +176,7 @@ impl SelectQuery {
         results
     }
 
+    #[optimize(speed)]
     #[inline]
     fn matches_where(&self, row: &Value) -> bool {
         let (Some(field), Some(op), Some(target)) = (
@@ -213,6 +216,7 @@ impl SelectQuery {
         }
     }
 
+    #[optimize(speed)]
     fn project(&self, row: &Value, out_csv: bool) -> String {
         if self.all_cols {
             if out_csv && let Some(obj) = row.as_object() {
@@ -243,6 +247,7 @@ impl SelectQuery {
     }
 }
 
+#[optimize(speed)]
 fn parse_scalar(s: &str) -> Value {
     if let Ok(i) = s.parse::<i64>() {
         Value::Number(i.into())
