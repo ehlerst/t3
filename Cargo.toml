@@ -66,7 +66,7 @@ libc = "0.2"
 tar = "0.4"
 flate2 = "1.1"
 lz4_flex = { version = "0.11", features = ["frame"] }
-zstd = "0.13"
+zstd = "0.14"
 
 # Dev & Benchmarks
 criterion = { version = "0.5", features = ["async_tokio", "html_reports"] }
