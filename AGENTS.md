@@ -2,13 +2,13 @@
 
 ## Overview
 
-`t3` (**Turbo 3**) is a high-performance, Unix-native (`Linux`, `macOS`, `BSD`) parallel S3 CLI and drop-in `s5cmd` replacement written in pure Rust (Edition `2024`, MSRV pinned to `1.100.1` in `rust-toolchain.toml` and `Cargo.toml`).
+`t3` (**Turbo 3**) is a high-performance, Unix-native (`Linux`, `macOS`, `BSD`) parallel S3 CLI and drop-in `s5cmd` replacement written in pure Rust (Edition `2024`, MSRV pinned to `1.101.0` in `rust-toolchain.toml` and `Cargo.toml`).
 
 ## Workspace Layout
 
 ```text
 Cargo.toml                     # Workspace manifest, shared deps, [workspace.lints.cargo], fat-LTO release profile
-rust-toolchain.toml            # Pinned Rust 1.100.1 toolchain (rustfmt, clippy)
+rust-toolchain.toml            # Pinned Rust 1.101.0 toolchain (rustfmt, clippy)
 crates/
 ├── t3-telemetry/              # Lock-free atomic TelemetryStats, NDJSON OutputContext, indicatif progress bars
 ├── t3-storage/                # SlabAllocator (std::alloc::Allocator), BufferPool, PositionalReader (pread),
@@ -25,15 +25,21 @@ Formula/t3.rb                  # Homebrew formula (also generated per release by
 docs/                          # GitHub Pages site (index.html, install.sh, sitemap.xml)
 ```
 
-## Toolchain & Rust 1.100.1 Conventions
+## Toolchain & Rust 1.101.0 Conventions
 
-- **Toolchain:** Rust `1.100.1`, Edition `2024`. Do not introduce nightly-only `#![feature(...)]` gates.
+- **Toolchain:** Rust `1.101.0`, Edition `2024`. Do not introduce nightly-only `#![feature(...)]` gates.
+- **Per-Function Optimization (`#[optimize(speed|size)]`, Rust 1.101.0):**
+  - Annotate hot data-plane paths (`SigV4Signer`, S3 XML parsers/serializers, `GlobFilter::matches`, `SelectQuery`, `SlabAllocator`, `BufferPool`, `PositionalReader`, `PreallocatedWriter`, `sanitize_relative_path`) with `#[optimize(speed)]`.
+  - Annotate cold startup/CLI/auth/error/formatting paths (`t3-cli` main/completions, `ResolvedConfig::resolve`, IMDS/IRSA/profile loaders, `parse_s3_error`, stats/help output) with `#[optimize(size)]` to keep binary size and I-cache footprint lean without sacrificing hot-path throughput.
+  - Apply `#[inline]` to hot `async fn`s (Rust 1.101.0 applies `#[inline]` to the generated `poll` method).
+- **Reproducible Trimmed Release Builds (`trim-paths = "all"`, Rust 1.101.0):**
+  - `[profile.release]` enables `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip = true`, and `trim-paths = "all"` to strip embedded absolute paths and maximize cross-crate inlining.
 - **Custom Slab Allocation (`std::alloc::Allocator`):**
-  - `t3-storage::SlabAllocator` implements Rust 1.100's stabilized `std::alloc::Allocator` trait for `Vec<u8, SlabAllocator>` and `Box<T, SlabAllocator>`.
+  - `t3-storage::SlabAllocator` implements Rust 1.100+'s stabilized `std::alloc::Allocator` trait for `Vec<u8, SlabAllocator>` and `Box<T, SlabAllocator>`.
   - `BufferPool::acquire_uninit` + `PositionalReader::read_exact_at_into_vec` + `PooledBuffer::into_bytes` (`Bytes::from_owner`) provide zero-copy, zero-`memset` multipart part reads with automatic slab recycling and semaphore backpressure.
   - Keep `SlabAllocator::allocate` returning exact `layout.size()` slices so `deallocate(ptr, layout)` always matches the original `Global.allocate(layout)` call soundly.
 - **RAII Rollback (`std::mem::DropGuard`):**
-  - Prefer Rust 1.100's `std::mem::DropGuard::new` + `DropGuard::dismiss` for transactional cleanup of partial download files and background producer tasks (`S3Client::download_object_to_file`, `T3Engine::download_single_object`, `tar_upload_dir_to_s3`).
+  - Prefer `std::mem::DropGuard::new` + `DropGuard::dismiss` for transactional cleanup of partial download files and background producer tasks (`S3Client::download_object_to_file`, `T3Engine::download_single_object`, `tar_upload_dir_to_s3`).
 - **Workspace Cargo Lints:**
   - `[workspace.lints.cargo]` enforces `unused_dependencies = "warn"` and `unused_workspace_dependencies = "warn"` across all workspace crates via `[lints] workspace = true`. Keep dependencies lean and remove unused crates immediately.
 - **Platform Scope:**
