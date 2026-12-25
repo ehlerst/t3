@@ -10,7 +10,10 @@ documentation.workspace = true
 readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
-description = "High-performance local filesystem I/O, bounded buffer pool, and path-traversal guard for t3"
+description = "High-performance local filesystem I/O, SlabAllocator buffer pool, and path-traversal guard for t3"
+
+[lints]
+workspace = true
 
 [dependencies]
 tokio.workspace = true

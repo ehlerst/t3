@@ -11,6 +11,7 @@ use serde_json::json;
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read, Write};
+use std::mem::DropGuard;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use t3_s3_client::{CompletedPartInfo, ObjectInfo, PutObjectOptions, S3Client, S3ClientError};
@@ -625,8 +626,10 @@ impl T3Engine {
         }
 
         let part_size = opts.part_size_bytes.max(5 * 1024 * 1024) as usize;
+        let slab_alloc = self.buffer_pool.allocator();
+        let slab_cap = slab_alloc.slab_capacity_for(part_size);
         let mut stdin = io::stdin();
-        let mut first_chunk = Vec::with_capacity(part_size.min(8 * 1024 * 1024));
+        let mut first_chunk = Vec::with_capacity_in(slab_cap, slab_alloc.clone());
         let mut temp_buf = [0u8; 64 * 1024];
 
         while first_chunk.len() < part_size {
@@ -642,7 +645,12 @@ impl T3Engine {
             let total_len = first_chunk.len() as u64;
             if !self.output.dry_run {
                 self.s3
-                    .put_object(&bucket, &key, Bytes::from(first_chunk), &opts.put_opts)
+                    .put_object(
+                        &bucket,
+                        &key,
+                        Bytes::from_owner(first_chunk),
+                        &opts.put_opts,
+                    )
                     .await?;
             }
             self.output.stats.record_transfer(total_len, 1);
@@ -670,7 +678,7 @@ impl T3Engine {
             let b = bucket.clone();
             let k = key.clone();
             let uid = upload_id.clone();
-            let chunk_bytes = Bytes::from(first_chunk);
+            let chunk_bytes = Bytes::from_owner(first_chunk);
             let sem = part_sem.clone();
             set.spawn(async move {
                 let _p = sem.acquire().await;
@@ -683,7 +691,7 @@ impl T3Engine {
         }
 
         loop {
-            let mut chunk = Vec::with_capacity(part_size.min(8 * 1024 * 1024));
+            let mut chunk = Vec::with_capacity_in(slab_cap, slab_alloc.clone());
             while chunk.len() < part_size {
                 let n = stdin.read(&mut temp_buf)?;
                 if n == 0 {
@@ -701,7 +709,7 @@ impl T3Engine {
             let b = bucket.clone();
             let k = key.clone();
             let uid = upload_id.clone();
-            let chunk_bytes = Bytes::from(chunk);
+            let chunk_bytes = Bytes::from_owner(chunk);
             let permit = part_sem.clone().acquire_owned().await?;
             set.spawn(async move {
                 let _p = permit;
@@ -1210,6 +1218,7 @@ impl T3Engine {
                 let chunk_len = (size - offset).min(part_size) as usize;
                 let pnum = (part_idx + 1) as i32;
                 let permit = part_sem.clone().acquire_owned().await?;
+                let pool = self.buffer_pool.clone();
                 let r = reader.clone();
                 let c = self.s3.clone();
                 let b = bucket.to_string();
@@ -1218,9 +1227,9 @@ impl T3Engine {
 
                 part_set.spawn(async move {
                     let _p = permit;
-                    let mut buf = vec![0u8; chunk_len];
-                    r.read_at(offset, &mut buf)?;
-                    let body = Bytes::from(buf);
+                    let mut pooled = pool.acquire_uninit(chunk_len).await;
+                    r.read_exact_at_into_vec(offset, chunk_len, pooled.as_mut_vec())?;
+                    let body = pooled.into_bytes();
                     let etag = c.upload_part(&b, &k, &uid, pnum, body).await?;
                     Ok::<CompletedPartInfo, anyhow::Error>(CompletedPartInfo {
                         part_number: pnum,
@@ -1467,6 +1476,9 @@ impl T3Engine {
                 .record_transfer(fetched_bytes, fetched_parts);
         } else {
             let writer = PreallocatedWriter::create(dst_file, size, &self.dir_cache)?;
+            let partial_cleanup = DropGuard::new(dst_file.to_path_buf(), |path| {
+                let _ = fs::remove_file(path);
+            });
             let num_parts = size.div_ceil(part_size);
             let part_sem = Arc::new(Semaphore::new(opts.concurrency.max(1)));
             let mut part_set = JoinSet::new();
@@ -1492,6 +1504,7 @@ impl T3Engine {
             }
 
             collect_join_set(&mut part_set).await?;
+            DropGuard::dismiss(partial_cleanup);
             self.output.stats.record_transfer(size, num_parts);
         }
 

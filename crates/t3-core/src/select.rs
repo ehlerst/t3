@@ -1,4 +1,29 @@
 use serde_json::Value;
+use std::borrow::Cow;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WhereOp {
+    Eq,
+    Ne,
+    Gt,
+    Ge,
+    Lt,
+    Le,
+}
+
+impl WhereOp {
+    fn parse(op: &str) -> Option<Self> {
+        match op {
+            "=" => Some(Self::Eq),
+            "!=" => Some(Self::Ne),
+            ">" => Some(Self::Gt),
+            ">=" => Some(Self::Ge),
+            "<" => Some(Self::Lt),
+            "<=" => Some(Self::Le),
+            _ => None,
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct SelectQuery {
@@ -7,6 +32,9 @@ pub struct SelectQuery {
     pub where_field: Option<String>,
     pub where_op: Option<String>,
     pub where_val: Option<String>,
+    where_op_parsed: Option<WhereOp>,
+    where_num: Option<f64>,
+    all_cols: bool,
 }
 
 impl SelectQuery {
@@ -49,6 +77,8 @@ impl SelectQuery {
         let mut where_field = None;
         let mut where_op = None;
         let mut where_val = None;
+        let mut where_op_parsed = None;
+        let mut where_num = None;
 
         if let Some(where_idx) = upper.find(" WHERE ") {
             let end_idx = upper.find(" LIMIT ").unwrap_or(normalized.len());
@@ -64,11 +94,15 @@ impl SelectQuery {
                     let val = rhs.trim().trim_matches('\'').trim_matches('"');
                     where_field = Some(field.to_string());
                     where_op = Some(op.to_string());
+                    where_op_parsed = WhereOp::parse(op);
+                    where_num = val.parse::<f64>().ok();
                     where_val = Some(val.to_string());
                     break;
                 }
             }
         }
+
+        let all_cols = columns.is_empty() || (columns.len() == 1 && columns[0] == "*");
 
         Self {
             columns,
@@ -76,6 +110,9 @@ impl SelectQuery {
             where_field,
             where_op,
             where_val,
+            where_op_parsed,
+            where_num,
+            all_cols,
         }
     }
 
@@ -85,7 +122,10 @@ impl SelectQuery {
         input_format: &str,
         output_format: &str,
     ) -> Vec<String> {
-        let text = String::from_utf8_lossy(data);
+        let text: Cow<'_, str> = match std::str::from_utf8(data) {
+            Ok(s) => Cow::Borrowed(s),
+            Err(_) => String::from_utf8_lossy(data),
+        };
         let is_csv = input_format.eq_ignore_ascii_case("csv");
         let out_csv = output_format.eq_ignore_ascii_case("csv");
 
@@ -97,10 +137,10 @@ impl SelectQuery {
             };
             let headers: Vec<&str> = header_line.split(',').map(|s| s.trim()).collect();
             for line in lines {
-                let vals: Vec<&str> = line.split(',').map(|s| s.trim()).collect();
-                let mut obj = serde_json::Map::new();
-                for (i, h) in headers.iter().enumerate() {
-                    let v = vals.get(i).copied().unwrap_or("");
+                let mut obj = serde_json::Map::with_capacity(headers.len());
+                let mut vals = line.split(',').map(|s| s.trim());
+                for h in &headers {
+                    let v = vals.next().unwrap_or("");
                     obj.insert((*h).to_string(), parse_scalar(v));
                 }
                 let val = Value::Object(obj);
@@ -134,47 +174,47 @@ impl SelectQuery {
         results
     }
 
+    #[inline]
     fn matches_where(&self, row: &Value) -> bool {
-        let (Some(field), Some(op), Some(target)) =
-            (&self.where_field, &self.where_op, &self.where_val)
-        else {
+        let (Some(field), Some(op), Some(target)) = (
+            self.where_field.as_deref(),
+            self.where_op_parsed,
+            self.where_val.as_deref(),
+        ) else {
             return true;
         };
         let Some(cell) = row.get(field) else {
             return false;
         };
 
-        if let (Some(cell_num), Ok(target_num)) = (cell.as_f64(), target.parse::<f64>()) {
-            return match op.as_str() {
-                "=" => (cell_num - target_num).abs() < f64::EPSILON,
-                "!=" => (cell_num - target_num).abs() >= f64::EPSILON,
-                ">" => cell_num > target_num,
-                ">=" => cell_num >= target_num,
-                "<" => cell_num < target_num,
-                "<=" => cell_num <= target_num,
-                _ => true,
+        if let (Some(cell_num), Some(target_num)) = (cell.as_f64(), self.where_num) {
+            return match op {
+                WhereOp::Eq => (cell_num - target_num).abs() < f64::EPSILON,
+                WhereOp::Ne => (cell_num - target_num).abs() >= f64::EPSILON,
+                WhereOp::Gt => cell_num > target_num,
+                WhereOp::Ge => cell_num >= target_num,
+                WhereOp::Lt => cell_num < target_num,
+                WhereOp::Le => cell_num <= target_num,
             };
         }
 
-        let cell_str = match cell {
-            Value::String(s) => s.clone(),
-            other => other.to_string(),
+        let cell_cow: Cow<'_, str> = match cell {
+            Value::String(s) => Cow::Borrowed(s.as_str()),
+            other => Cow::Owned(other.to_string()),
         };
-        match op.as_str() {
-            "=" => &cell_str == target,
-            "!=" => &cell_str != target,
-            ">" => &cell_str > target,
-            ">=" => &cell_str >= target,
-            "<" => &cell_str < target,
-            "<=" => &cell_str <= target,
-            _ => true,
+        let cell_str = cell_cow.as_ref();
+        match op {
+            WhereOp::Eq => cell_str == target,
+            WhereOp::Ne => cell_str != target,
+            WhereOp::Gt => cell_str > target,
+            WhereOp::Ge => cell_str >= target,
+            WhereOp::Lt => cell_str < target,
+            WhereOp::Le => cell_str <= target,
         }
     }
 
     fn project(&self, row: &Value, out_csv: bool) -> String {
-        let all_cols =
-            self.columns.is_empty() || (self.columns.len() == 1 && self.columns[0] == "*");
-        if all_cols {
+        if self.all_cols {
             if out_csv && let Some(obj) = row.as_object() {
                 return obj
                     .values()
@@ -192,7 +232,7 @@ impl SelectQuery {
                 .collect::<Vec<_>>()
                 .join(",")
         } else {
-            let mut out = serde_json::Map::new();
+            let mut out = serde_json::Map::with_capacity(self.columns.len());
             for c in &self.columns {
                 if let Some(v) = row.get(c) {
                     out.insert(c.clone(), v.clone());

@@ -10,7 +10,10 @@ use bytes::Bytes;
 use chrono::Utc;
 use http::{HeaderMap, HeaderName, HeaderValue, Method};
 use md5::{Digest as Md5Digest, Md5};
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::io::{BufWriter, Write as IoWrite};
+use std::mem::DropGuard;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -157,12 +160,14 @@ impl S3Client {
             if !self.config.no_sign_request
                 && let Some(ref creds) = self.config.credentials
             {
-                let payload_hash = if self.config.unsigned_payload {
-                    "UNSIGNED-PAYLOAD".to_string()
+                let payload_hash: Cow<'static, str> = if self.config.unsigned_payload {
+                    Cow::Borrowed("UNSIGNED-PAYLOAD")
                 } else if body.is_empty() {
-                    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855".to_string()
+                    Cow::Borrowed(
+                        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                    )
                 } else {
-                    sha256_hex(&body)
+                    Cow::Owned(sha256_hex(&body))
                 };
                 self.signer.sign_request(
                     method.as_str(),
@@ -525,7 +530,7 @@ impl S3Client {
         key: &str,
         version_id: Option<&str>,
         dst_file: &std::path::Path,
-        _size_hint: u64,
+        size_hint: u64,
     ) -> Result<u64, S3ClientError> {
         let mut query = Vec::new();
         if let Some(vid) = version_id {
@@ -571,7 +576,7 @@ impl S3Client {
             }
 
             let req = self.http.request(Method::GET, url.clone()).headers(headers);
-            let sem = if _size_hint >= 1024 * 1024 {
+            let sem = if size_hint >= 1024 * 1024 {
                 &self.large_sem
             } else {
                 &self.http_sem
@@ -582,19 +587,39 @@ impl S3Client {
                 Ok(mut resp) => {
                     let status = resp.status().as_u16();
                     if (200..300).contains(&status) {
-                        use std::io::Write;
                         let mut file = std::fs::File::create(dst_file)
                             .map_err(|e| S3ClientError::Transport(e.to_string()))?;
+                        let cleanup = DropGuard::new(dst_file.to_path_buf(), |path| {
+                            let _ = std::fs::remove_file(path);
+                        });
                         let mut total = 0u64;
-                        while let Some(chunk) = resp
-                            .chunk()
-                            .await
-                            .map_err(|e| S3ClientError::Transport(e.to_string()))?
-                        {
-                            file.write_all(&chunk)
+                        if size_hint >= 64 * 1024 {
+                            let mut writer = BufWriter::with_capacity(64 * 1024, file);
+                            while let Some(chunk) = resp
+                                .chunk()
+                                .await
+                                .map_err(|e| S3ClientError::Transport(e.to_string()))?
+                            {
+                                writer
+                                    .write_all(&chunk)
+                                    .map_err(|e| S3ClientError::Transport(e.to_string()))?;
+                                total += chunk.len() as u64;
+                            }
+                            writer
+                                .flush()
                                 .map_err(|e| S3ClientError::Transport(e.to_string()))?;
-                            total += chunk.len() as u64;
+                        } else {
+                            while let Some(chunk) = resp
+                                .chunk()
+                                .await
+                                .map_err(|e| S3ClientError::Transport(e.to_string()))?
+                            {
+                                file.write_all(&chunk)
+                                    .map_err(|e| S3ClientError::Transport(e.to_string()))?;
+                                total += chunk.len() as u64;
+                            }
                         }
+                        DropGuard::dismiss(cleanup);
                         drop(_http_permit);
                         return Ok(total);
                     }
@@ -1134,6 +1159,52 @@ mod tests {
             )
             .await
             .unwrap();
+
+        server.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_download_object_to_file_cleans_up_partial_file_on_stream_error() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf);
+            // Advertise 1024 bytes but only send 5 bytes and close abruptly.
+            let resp = "HTTP/1.1 200 OK\r\nContent-Length: 1024\r\nConnection: close\r\n\r\nhello";
+            let _ = stream.write_all(resp.as_bytes());
+        });
+
+        let cfg = ResolvedConfig {
+            credentials: Some(AwsCredentials {
+                access_key_id: "test".to_string(),
+                secret_access_key: "test".to_string(),
+                session_token: None,
+            }),
+            region: "us-east-1".to_string(),
+            endpoints: vec![format!("http://{addr}")],
+            no_sign_request: false,
+            no_verify_ssl: false,
+            use_list_objects_v1: false,
+            request_payer: None,
+            retry_count: 0,
+            unsigned_payload: true,
+        };
+        let client = S3Client::new(cfg, None).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let dst = dir.path().join("truncated.bin");
+
+        let err = client
+            .download_object_to_file("my-bucket", "truncated.bin", None, &dst, 1024)
+            .await
+            .expect_err("truncated HTTP body should error");
+        assert!(matches!(err, S3ClientError::Transport(_)));
+        assert!(
+            !dst.exists(),
+            "DropGuard must remove partial file on aborted download"
+        );
 
         server.join().unwrap();
     }

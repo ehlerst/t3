@@ -57,8 +57,30 @@ pub fn sanitize_relative_path(rel_key: &str) -> Result<PathBuf, StorageError> {
         return Err(StorageError::PathTraversal(rel_key.to_string()));
     }
 
+    // Single-pass fast path: if there are no `.` segments or duplicate `/` separators,
+    // allocate `PathBuf` once instead of pushing component-by-component.
+    let bytes = trimmed.as_bytes();
+    let mut needs_slow_path = false;
+    let mut seg_start = 0usize;
+    for (i, &b) in bytes.iter().enumerate() {
+        if b == b'/' {
+            let seg = &bytes[seg_start..i];
+            if seg.is_empty() || seg == b"." || seg == b".." {
+                needs_slow_path = true;
+                break;
+            }
+            seg_start = i + 1;
+        }
+    }
+    if !needs_slow_path {
+        let last_seg = &bytes[seg_start..];
+        if !last_seg.is_empty() && last_seg != b"." && last_seg != b".." {
+            return Ok(PathBuf::from(trimmed));
+        }
+    }
+
     let path = Path::new(trimmed);
-    let mut clean = PathBuf::new();
+    let mut clean = PathBuf::with_capacity(trimmed.len());
 
     for comp in path.components() {
         match comp {
@@ -311,6 +333,58 @@ impl PositionalReader {
                 source: e,
             })
     }
+
+    /// Reads exactly `len` bytes starting at `offset` directly into `buf`'s uninitialized spare
+    /// capacity via `libc::pread`, avoiding a redundant `memset(0)` before the kernel copy.
+    pub fn read_exact_at_into_vec<A: std::alloc::Allocator>(
+        &self,
+        offset: u64,
+        len: usize,
+        buf: &mut Vec<u8, A>,
+    ) -> Result<(), StorageError> {
+        buf.clear();
+        buf.reserve(len);
+        let fd = self.file.as_raw_fd();
+        let dst = buf.spare_capacity_mut();
+        let mut read_so_far = 0usize;
+        while read_so_far < len {
+            // Safety: `dst[read_so_far..len]` points to `len - read_so_far` valid writable bytes
+            // within `buf`'s allocated capacity, and `fd` is a live open file descriptor.
+            let rc = unsafe {
+                libc::pread(
+                    fd,
+                    dst[read_so_far..].as_mut_ptr().cast::<libc::c_void>(),
+                    len - read_so_far,
+                    (offset + read_so_far as u64) as libc::off_t,
+                )
+            };
+            if rc > 0 {
+                read_so_far += rc as usize;
+            } else if rc == 0 {
+                return Err(StorageError::Io {
+                    path: self.path.display().to_string(),
+                    source: std::io::Error::new(
+                        std::io::ErrorKind::UnexpectedEof,
+                        "unexpected EOF during pread",
+                    ),
+                });
+            } else {
+                let err = std::io::Error::last_os_error();
+                if err.kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(StorageError::Io {
+                    path: self.path.display().to_string(),
+                    source: err,
+                });
+            }
+        }
+        // Safety: The loop above initialized all `len` bytes of `buf`'s spare capacity.
+        unsafe {
+            buf.set_len(len);
+        }
+        Ok(())
+    }
 }
 
 struct MmapRegion {
@@ -475,5 +549,10 @@ mod tests {
         let mut buf = [0u8; 10];
         reader.read_at(0, &mut buf).unwrap();
         assert_eq!(&buf, b"helloworld");
+
+        let pool = crate::BufferPool::new(4096, 2);
+        let mut slab_vec = Vec::with_capacity_in(4096, pool.allocator());
+        reader.read_exact_at_into_vec(0, 10, &mut slab_vec).unwrap();
+        assert_eq!(&slab_vec[..], b"helloworld");
     }
 }

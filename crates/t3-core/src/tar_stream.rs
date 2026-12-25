@@ -4,11 +4,12 @@ use anyhow::{Context, Result, bail};
 use bytes::Bytes;
 use std::fs::{self, File};
 use std::io::{Cursor, Read, Write};
+use std::mem::DropGuard;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
 use t3_s3_client::CompletedPartInfo;
-use t3_storage::{safe_join, sanitize_relative_path, walk_local_files};
+use t3_storage::{SlabAllocator, safe_join, sanitize_relative_path, walk_local_files};
 use tokio::sync::{Semaphore, mpsc};
 use tokio::task::JoinSet;
 
@@ -90,22 +91,29 @@ impl TarCompression {
 
 struct ChannelChunkWriter {
     part_size: usize,
-    buf: Vec<u8>,
+    slab_cap: usize,
+    alloc: SlabAllocator,
+    buf: Vec<u8, SlabAllocator>,
     tx: mpsc::Sender<Bytes>,
 }
 
 impl ChannelChunkWriter {
-    fn new(part_size: usize, tx: mpsc::Sender<Bytes>) -> Self {
+    fn new(part_size: usize, alloc: SlabAllocator, tx: mpsc::Sender<Bytes>) -> Self {
+        let slab_cap = alloc.slab_capacity_for(part_size);
+        let buf = Vec::with_capacity_in(slab_cap, alloc.clone());
         Self {
             part_size,
-            buf: Vec::with_capacity(part_size.min(16 * 1024 * 1024)),
+            slab_cap,
+            alloc,
+            buf,
             tx,
         }
     }
 
     fn finish(mut self) -> std::io::Result<()> {
         if !self.buf.is_empty() {
-            let chunk = Bytes::from(std::mem::take(&mut self.buf));
+            let empty = Vec::new_in(self.alloc.clone());
+            let chunk = Bytes::from_owner(std::mem::replace(&mut self.buf, empty));
             self.tx.blocking_send(chunk).map_err(|_| {
                 std::io::Error::new(std::io::ErrorKind::BrokenPipe, "upload closed")
             })?;
@@ -124,11 +132,8 @@ impl Write for ChannelChunkWriter {
             data = &data[take..];
 
             if self.buf.len() >= self.part_size {
-                let next_cap = self.part_size.min(16 * 1024 * 1024);
-                let chunk = Bytes::from(std::mem::replace(
-                    &mut self.buf,
-                    Vec::with_capacity(next_cap),
-                ));
+                let next_buf = Vec::with_capacity_in(self.slab_cap, self.alloc.clone());
+                let chunk = Bytes::from_owner(std::mem::replace(&mut self.buf, next_buf));
                 self.tx.blocking_send(chunk).map_err(|_| {
                     std::io::Error::new(std::io::ErrorKind::BrokenPipe, "upload closed")
                 })?;
@@ -191,53 +196,57 @@ pub async fn tar_upload_dir_to_s3(
     let concurrency = opts.concurrency.max(1);
     let (tx, mut rx) = mpsc::channel::<Bytes>(concurrency * 2);
 
-    let producer_handle = tokio::task::spawn_blocking(move || -> Result<u64> {
-        let chunk_writer = ChannelChunkWriter::new(part_size, tx);
-        let files_count = matched_entries.len() as u64;
+    let slab_alloc = engine.buffer_pool.allocator();
+    let producer_guard = DropGuard::new(
+        tokio::task::spawn_blocking(move || -> Result<u64> {
+            let chunk_writer = ChannelChunkWriter::new(part_size, slab_alloc, tx);
+            let files_count = matched_entries.len() as u64;
 
-        let write_entries = |w: &mut dyn Write| -> Result<()> {
-            let mut builder = tar::Builder::new(w);
-            builder.follow_symlinks(false);
-            for entry in &matched_entries {
-                let clean_rel = sanitize_relative_path(&entry.rel_path)?;
-                let mut f = File::open(&entry.abs_path)
-                    .with_context(|| format!("Failed to open {}", entry.abs_path.display()))?;
-                builder
-                    .append_file(&clean_rel, &mut f)
-                    .with_context(|| format!("Failed to tar {}", entry.abs_path.display()))?;
-            }
-            builder.finish()?;
-            Ok(())
-        };
+            let write_entries = |w: &mut dyn Write| -> Result<()> {
+                let mut builder = tar::Builder::new(w);
+                builder.follow_symlinks(false);
+                for entry in &matched_entries {
+                    let clean_rel = sanitize_relative_path(&entry.rel_path)?;
+                    let mut f = File::open(&entry.abs_path)
+                        .with_context(|| format!("Failed to open {}", entry.abs_path.display()))?;
+                    builder
+                        .append_file(&clean_rel, &mut f)
+                        .with_context(|| format!("Failed to tar {}", entry.abs_path.display()))?;
+                }
+                builder.finish()?;
+                Ok(())
+            };
 
-        match codec {
-            TarCompression::Lz4 => {
-                let mut enc = lz4_flex::frame::FrameEncoder::new(chunk_writer);
-                write_entries(&mut enc)?;
-                let cw = enc.finish()?;
-                cw.finish()?;
+            match codec {
+                TarCompression::Lz4 => {
+                    let mut enc = lz4_flex::frame::FrameEncoder::new(chunk_writer);
+                    write_entries(&mut enc)?;
+                    let cw = enc.finish()?;
+                    cw.finish()?;
+                }
+                TarCompression::Zstd => {
+                    let mut enc = zstd::stream::write::Encoder::new(chunk_writer, 1)?;
+                    write_entries(&mut enc)?;
+                    let cw = enc.finish()?;
+                    cw.finish()?;
+                }
+                TarCompression::Gzip => {
+                    let mut enc =
+                        flate2::write::GzEncoder::new(chunk_writer, flate2::Compression::fast());
+                    write_entries(&mut enc)?;
+                    let cw = enc.finish()?;
+                    cw.finish()?;
+                }
+                TarCompression::None | TarCompression::Auto => {
+                    let mut cw = chunk_writer;
+                    write_entries(&mut cw)?;
+                    cw.finish()?;
+                }
             }
-            TarCompression::Zstd => {
-                let mut enc = zstd::stream::write::Encoder::new(chunk_writer, 1)?;
-                write_entries(&mut enc)?;
-                let cw = enc.finish()?;
-                cw.finish()?;
-            }
-            TarCompression::Gzip => {
-                let mut enc =
-                    flate2::write::GzEncoder::new(chunk_writer, flate2::Compression::fast());
-                write_entries(&mut enc)?;
-                let cw = enc.finish()?;
-                cw.finish()?;
-            }
-            TarCompression::None | TarCompression::Auto => {
-                let mut cw = chunk_writer;
-                write_entries(&mut cw)?;
-                cw.finish()?;
-            }
-        }
-        Ok(files_count)
-    });
+            Ok(files_count)
+        }),
+        |handle| handle.abort(),
+    );
 
     let mut put_opts = opts.put_opts.clone();
     if put_opts.content_type.is_none() {
@@ -323,6 +332,7 @@ pub async fn tar_upload_dir_to_s3(
                 Some(&put_opts),
             )
             .await?;
+        let producer_handle = DropGuard::dismiss(producer_guard);
         let _files_count = producer_handle.await??;
         engine
             .output
@@ -330,6 +340,7 @@ pub async fn tar_upload_dir_to_s3(
             .record_transfer(total_compressed_bytes, (part_num - 1) as u64);
     } else {
         // Single-PUT fast path!
+        let producer_handle = DropGuard::dismiss(producer_guard);
         let _files_count = producer_handle.await??;
         engine
             .s3

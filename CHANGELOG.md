@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-24
+
+### Added
+- **Rust 1.100.1 Custom `SlabAllocator` (`std::alloc::Allocator`):** Implemented `t3_storage::SlabAllocator` using Rust 1.100's stabilized `std::alloc::Allocator` API, backing `BufferPool` (`Vec<u8, SlabAllocator>`) and zero-copy `PooledBuffer::into_bytes` (`Bytes::from_owner`) with automatic slab recycling and semaphore backpressure.
+- **Zero-`memset` `pread` Path:** Added `PositionalReader::read_exact_at_into_vec` reading directly into uninitialized `Vec<u8, A>` spare capacity via `libc::pread`, wired into multipart uploads (`upload_single_file`), `pipe`, and `tar-sync` (`ChannelChunkWriter`).
+- **Rust 1.100.1 `std::mem::DropGuard` Transactional Cleanup:** Added RAII rollback guards in `S3Client::download_object_to_file`, non-resumable multipart `T3Engine::download_single_object`, and `tar_upload_dir_to_s3` so failed/aborted downloads never leave partial files on disk and failed tar uploads abort their producer task immediately.
+- **Rust 1.100.1 Cargo Lints (`[workspace.lints.cargo]`):** Enabled `unused_dependencies = "warn"` and `unused_workspace_dependencies = "warn"` across all workspace crates.
+- **Rust 1.100.1 Sample-Based & Instrumented PGO Script:** Added `scripts/build-pgo.sh` supporting Rust 1.100's stabilized `-Cprofile-sample-use` and instrumented PGO builds.
+- **Contributor & Coding Agent Guide:** Added `AGENTS.md` documenting workspace architecture, Rust 1.100.1 conventions, verification commands, S3 conformance invariants, and release process.
+
+### Changed
+- **Zero-Allocation Hot Paths (`t3-s3-client`, `t3-core`, `t3-storage`):**
+  - Eliminated per-tag `String` allocations in S3 XML parsers (`parse_list_objects`, `parse_list_buckets`, `parse_list_object_versions`, `parse_delete_objects_result`) and added a fast ISO-8601 UTC timestamp parser (**+62% XML parsing throughput**).
+  - Eliminated intermediate `canonical_request`, `string_to_sign`, date, and header-value heap allocations in `SigV4Signer::sign_request` and `presign_url` (**+31–35% signing throughput**).
+  - Pre-parsed `SelectQuery` comparison operators and numeric predicates once in `SelectQuery::parse`, with zero-copy UTF-8 fast path.
+  - Added single-pass fast paths in `sanitize_relative_path`, `split_wildcard`, and `GlobFilter::matches`.
+- **Leaner Dependency Graph & Fat LTO Release Profile:** Removed unused dependencies (`http-body-util`, `hyper`, `uuid`, `futures`, `tracing`, `tracing-subscriber`, and redundant per-crate deps) and switched `[profile.release]` to `lto = "fat"` (**12% smaller release binary**: `8.2 MiB → 7.2 MiB`).
+
 ## [0.3.0] - 2026-12-19
 
 ### Added
@@ -46,7 +64,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial release of `t3` (Turbo 3) S3 CLI and parallel sync engine with `x86_64` and `aarch64` Linux/macOS release binaries.
 
-[Unreleased]: https://github.com/ehlerst/t3/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/ehlerst/t3/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/ehlerst/t3/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ehlerst/t3/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ehlerst/t3/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/ehlerst/t3/compare/v0.1.2...v0.1.3

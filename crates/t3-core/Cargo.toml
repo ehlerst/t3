@@ -12,22 +12,21 @@ keywords.workspace = true
 categories.workspace = true
 description = "Core execution engine, glob/DFA filter, speculative prefix fan-out lister, sync engine, and run batch scheduler for t3"
 
+[lints]
+workspace = true
+
 [dependencies]
 t3-telemetry.workspace = true
 t3-s3-client.workspace = true
 t3-storage.workspace = true
 tokio.workspace = true
 bytes.workspace = true
-futures.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
 dashmap.workspace = true
-parking_lot.workspace = true
 regex.workspace = true
 thiserror.workspace = true
 anyhow.workspace = true
-walkdir.workspace = true
 tar.workspace = true
 flate2.workspace = true
 lz4_flex.workspace = true
@@ -44,4 +43,3 @@ base64.workspace = true
 [[bench]]
 name = "t3_bench"
 harness = false
-

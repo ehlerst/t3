@@ -60,9 +60,9 @@ Measured end-to-end wall-clock execution time and peak resident memory (`RSS`) a
 |:---|:---|:---|:---|
 | **Process Cold-Start Latency** | **~1.5 ms** | ~20 ms | ~450 ms |
 | **Idle / Small-Transfer RSS Memory** | **~4.5 MiB** | ~35–300+ MiB | ~85+ MiB |
-| **Multipart Memory Backpressure** | **Bounded Slab `BufferPool`** | Unbounded per-worker 5 MiB heap allocs | Sequential / Python GIL bound |
-| **Local NVMe File I/O** | **`set_len` + concurrent `pwrite`/`pread` + `DashSet` mkdir cache** | Standard `os.File` syscalls | Standard Python file I/O |
-| **SigV4 Request Signing** | **Cached daily HMAC key (~220k+ ops/s/core)** | Re-derived per request | `botocore` Python signing |
+| **Multipart Memory Backpressure** | **Rust 1.100 `SlabAllocator` (`std::alloc::Allocator`) + zero-`memset` `pread` `BufferPool`** | Unbounded per-worker 5 MiB heap allocs | Sequential / Python GIL bound |
+| **Local NVMe File I/O** | **`set_len` + concurrent `pwrite`/`pread` + `DashSet` mkdir cache + `DropGuard` partial cleanup** | Standard `os.File` syscalls | Standard Python file I/O |
+| **SigV4 Request Signing** | **Cached daily HMAC key + zero-alloc streaming SHA-256 (~259k+ ops/s/core)** | Re-derived per request | `botocore` Python signing |
 | **S3-to-S3 Copy > 5 GiB** | **Automatic Parallel Multipart Copy** | Fails ([#29](https://github.com/peak/s5cmd/issues/29)) | Supported (slow) |
 | **Path Traversal Guard (`../`)** | **Enforced (`sanitize_relative_path`)** | Vulnerable ([#872](https://github.com/peak/s5cmd/issues/872)) | Enforced |
 | **`sync --delete` with `--exclude`** | **Honors `--exclude` / `--include` DFA** | Deletes excluded files ([#815](https://github.com/peak/s5cmd/issues/815)) | Honors filters |
@@ -146,7 +146,7 @@ curl -sSfL https://ehlerst.github.io/t3/install.sh | sh
 ```
 Or install to a custom directory / specific version:
 ```bash
-T3_VERSION=v0.2.0 T3_INSTALL_DIR="$HOME/.local/bin" \
+T3_VERSION=v0.4.0 T3_INSTALL_DIR="$HOME/.local/bin" \
   sh -c "$(curl -sSfL https://raw.githubusercontent.com/ehlerst/t3/main/install.sh)"
 ```
 
@@ -155,8 +155,10 @@ T3_VERSION=v0.2.0 T3_INSTALL_DIR="$HOME/.local/bin" \
 # Homebrew formula
 brew install --formula https://raw.githubusercontent.com/ehlerst/t3/main/Formula/t3.rb
 
-# Cargo (from source)
-cargo install --git https://github.com/ehlerst/t3 t3-cli
+# Cargo (from crates.io or source — Rust 1.100.1+)
+cargo install t3-cli
+# Optional PGO build (Rust 1.100 -Cprofile-sample-use or instrumented PGO):
+./scripts/build-pgo.sh instrumented
 ```
 
 ### 3. Manual Binary Download (with SHA-256 Verification)

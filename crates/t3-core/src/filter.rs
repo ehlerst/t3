@@ -71,14 +71,15 @@ impl GlobFilter {
         {
             return false;
         }
+        let same_key = rel_key == full_key;
         if let Some(ref exc) = self.exclude_set
-            && (exc.is_match(rel_key) || exc.is_match(full_key))
+            && (exc.is_match(rel_key) || (!same_key && exc.is_match(full_key)))
         {
             return false;
         }
         if let Some(ref inc) = self.include_set
             && !inc.is_match(rel_key)
-            && !inc.is_match(full_key)
+            && (same_key || !inc.is_match(full_key))
         {
             return false;
         }

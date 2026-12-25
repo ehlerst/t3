@@ -28,13 +28,17 @@ impl StorageLocation {
             if trimmed.is_empty() {
                 return Err(UriError::MissingBucket(raw.to_string()));
             }
-            let mut parts = trimmed.splitn(2, '/');
-            let bucket = parts.next().unwrap_or("").to_string();
-            if bucket.is_empty() {
+            let (bucket_str, key_str) = match trimmed.split_once('/') {
+                Some((b, k)) => (b, k),
+                None => (trimmed, ""),
+            };
+            if bucket_str.is_empty() {
                 return Err(UriError::MissingBucket(raw.to_string()));
             }
-            let key = parts.next().unwrap_or("").to_string();
-            Ok(StorageLocation::S3 { bucket, key })
+            Ok(StorageLocation::S3 {
+                bucket: bucket_str.to_string(),
+                key: key_str.to_string(),
+            })
         } else {
             Ok(StorageLocation::Local {
                 path: PathBuf::from(raw),
@@ -55,7 +59,7 @@ pub fn contains_glob_meta(s: &str) -> bool {
 /// Returns the static prefix prior to the wildcard, the full glob pattern, and whether
 /// speculative `Delimiter=/` prefix fan-out can accelerate listing.
 pub fn split_wildcard(pattern: &str, raw_mode: bool) -> SplitPattern {
-    if raw_mode || !contains_glob_meta(pattern) {
+    if raw_mode {
         return SplitPattern {
             root_prefix: pattern.to_string(),
             glob_pattern: None,
@@ -64,7 +68,19 @@ pub fn split_wildcard(pattern: &str, raw_mode: bool) -> SplitPattern {
         };
     }
 
-    let first_meta = pattern.find(['*', '?', '[']).unwrap_or(pattern.len());
+    let Some(first_meta) = pattern
+        .as_bytes()
+        .iter()
+        .position(|&b| matches!(b, b'*' | b'?' | b'['))
+    else {
+        return SplitPattern {
+            root_prefix: pattern.to_string(),
+            glob_pattern: None,
+            has_glob: false,
+            can_fanout_delimiter: false,
+        };
+    };
+
     let before_meta = &pattern[..first_meta];
     let after_meta = &pattern[first_meta..];
 
@@ -78,7 +94,7 @@ pub fn split_wildcard(pattern: &str, raw_mode: bool) -> SplitPattern {
     let can_fanout_delimiter = root_prefix.ends_with('/')
         && after_meta.starts_with('*')
         && !after_meta.starts_with("**")
-        && after_meta[1..].contains('/');
+        && after_meta.as_bytes()[1..].contains(&b'/');
 
     SplitPattern {
         root_prefix,

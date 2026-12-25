@@ -12,6 +12,9 @@ keywords.workspace = true
 categories.workspace = true
 description = "Performance benchmark and rating suite for t3 (Turbo 3)"
 
+[lints]
+workspace = true
+
 [dependencies]
 t3-telemetry.workspace = true
 t3-s3-client.workspace = true
