@@ -22,6 +22,7 @@ pub struct SplitPattern {
 }
 
 impl StorageLocation {
+    #[optimize(speed)]
     pub fn parse(raw: &str) -> Result<Self, UriError> {
         if let Some(rest) = raw.strip_prefix("s3://") {
             let trimmed = rest.trim_start_matches('/');
@@ -51,6 +52,7 @@ impl StorageLocation {
     }
 }
 
+#[optimize(speed)]
 pub fn contains_glob_meta(s: &str) -> bool {
     s.bytes().any(|b| matches!(b, b'*' | b'?' | b'['))
 }
@@ -58,6 +60,7 @@ pub fn contains_glob_meta(s: &str) -> bool {
 /// Splits an S3 key or local path at the first wildcard meta-character (`*`, `?`, `[`).
 /// Returns the static prefix prior to the wildcard, the full glob pattern, and whether
 /// speculative `Delimiter=/` prefix fan-out can accelerate listing.
+#[optimize(speed)]
 pub fn split_wildcard(pattern: &str, raw_mode: bool) -> SplitPattern {
     if raw_mode {
         return SplitPattern {
@@ -104,6 +107,7 @@ pub fn split_wildcard(pattern: &str, raw_mode: bool) -> SplitPattern {
     }
 }
 
+#[optimize(speed)]
 pub fn compute_destination_key(
     base_dst_key: &str,
     rel_path: &str,

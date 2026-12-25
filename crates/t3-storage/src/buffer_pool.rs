@@ -106,6 +106,7 @@ impl SlabAllocator {
         layout.size() >= self.inner.min_pool_size && layout.size() <= self.inner.max_pool_size
     }
 
+    #[optimize(speed)]
     fn pop_matching(&self, layout: Layout) -> Option<NonNull<u8>> {
         let mut list = self.inner.free_list.lock();
         if let Some(pos) = list.iter().rposition(|e| e.layout == layout) {
@@ -126,6 +127,7 @@ impl SlabAllocator {
 // - Cloning `SlabAllocator` shares the same underlying `Arc<SlabPoolInner>`, so blocks allocated
 //   by one clone may safely be deallocated by any clone.
 unsafe impl Allocator for SlabAllocator {
+    #[optimize(speed)]
     fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
         if layout.size() == 0 {
             return Global.allocate(layout);
@@ -143,6 +145,7 @@ unsafe impl Allocator for SlabAllocator {
         ))
     }
 
+    #[optimize(speed)]
     fn allocate_zeroed(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
         if layout.size() == 0 {
             return Global.allocate_zeroed(layout);
@@ -164,6 +167,7 @@ unsafe impl Allocator for SlabAllocator {
         ))
     }
 
+    #[optimize(speed)]
     unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
         if layout.size() == 0 {
             return;
@@ -232,6 +236,8 @@ impl BufferPool {
     }
 
     /// Acquires a zero-initialized [`PooledBuffer`] of length `size`.
+    #[optimize(speed)]
+    #[inline]
     pub async fn acquire(&self, size: usize) -> PooledBuffer {
         let mut pooled = self.acquire_uninit(size).await;
         pooled.buf.resize(size, 0);
@@ -240,6 +246,8 @@ impl BufferPool {
 
     /// Acquires an empty [`PooledBuffer`] whose backing slab already has capacity >= `size`,
     /// avoiding a redundant `memset(0)` before `pread` or streaming writes.
+    #[optimize(speed)]
+    #[inline]
     pub async fn acquire_uninit(&self, size: usize) -> PooledBuffer {
         let permit = self
             .semaphore

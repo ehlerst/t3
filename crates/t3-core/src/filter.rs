@@ -22,6 +22,7 @@ pub struct GlobFilter {
 }
 
 impl GlobFilter {
+    #[optimize(size)]
     pub fn compile(
         key_glob: Option<&str>,
         includes: &[String],
@@ -64,6 +65,7 @@ impl GlobFilter {
         })
     }
 
+    #[optimize(speed)]
     #[inline]
     pub fn matches(&self, full_key: &str, rel_key: &str) -> bool {
         if let Some(ref eg) = self.exact_glob
@@ -89,6 +91,7 @@ impl GlobFilter {
 
 /// Converts a shell/s5cmd glob pattern into a regular expression.
 /// In `s5cmd`, `*` matches any sequence of characters (including `/` when used in `--include`/`--exclude` or trailing `*`).
+#[optimize(size)]
 pub fn glob_to_regex(glob: &str, anchored_full: bool) -> String {
     let mut re = String::with_capacity(glob.len() * 2 + 8);
     if anchored_full {

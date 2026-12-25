@@ -65,6 +65,7 @@ impl TelemetryStats {
         }
     }
 
+    #[optimize(speed)]
     #[inline]
     pub fn record_transfer(&self, bytes: u64, parts: u64) {
         self.objects_transferred.fetch_add(1, Ordering::Relaxed);
@@ -209,6 +210,7 @@ impl Default for OutputContext {
 }
 
 impl OutputContext {
+    #[optimize(size)]
     pub fn new(
         json_mode: bool,
         stat_mode: bool,
@@ -246,6 +248,7 @@ impl OutputContext {
         self
     }
 
+    #[optimize(size)]
     pub fn create_progress_bar(&self, total_bytes: u64, label: &str) -> Option<ProgressBar> {
         let mp = self.multi_progress.as_ref()?;
         let pb = mp.add(ProgressBar::new(total_bytes));
@@ -299,6 +302,7 @@ impl OutputContext {
         }
     }
 
+    #[optimize(size)]
     pub fn emit_error(&self, op: &str, target: &str, err: &str) {
         self.stats.record_op_error();
         if self.json_mode {
@@ -339,6 +343,7 @@ impl OutputContext {
         }
     }
 
+    #[optimize(size)]
     pub fn print_stats(&self) {
         if !self.stat_mode {
             return;
@@ -374,6 +379,7 @@ impl OutputContext {
         }
     }
 
+    #[optimize(size)]
     pub fn emit_final_stats(&self, command_name: &str, exit_code: u8, stdout_is_stream: bool) {
         self.print_stats();
         if !self.json_stats && self.json_stats_file.is_none() {
@@ -407,6 +413,7 @@ impl OutputContext {
     }
 }
 
+#[optimize(size)]
 pub fn format_bytes(bytes: u64, humanize: bool) -> String {
     if !humanize {
         return format!("{bytes:>12}");
@@ -424,6 +431,7 @@ pub fn format_bytes(bytes: u64, humanize: bool) -> String {
     format!("{val:.1} {}", UNITS[idx])
 }
 
+#[optimize(size)]
 pub fn format_duration(d: Duration) -> String {
     let ms = d.as_secs_f64() * 1000.0;
     if ms < 1000.0 {

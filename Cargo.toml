@@ -79,6 +79,7 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
+trim-paths = "all"
 
 [profile.bench]
 opt-level = 3

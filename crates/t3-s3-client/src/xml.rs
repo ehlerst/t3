@@ -6,6 +6,7 @@ use quick_xml::Reader;
 use quick_xml::events::{BytesRef, Event};
 use std::fmt::Write as _;
 
+#[optimize(speed)]
 #[inline]
 fn push_general_ref(out: &mut String, r: &BytesRef<'_>) {
     match r.as_ref() {
@@ -22,6 +23,7 @@ fn push_general_ref(out: &mut String, r: &BytesRef<'_>) {
     }
 }
 
+#[optimize(speed)]
 pub fn parse_list_buckets(xml: &[u8]) -> Result<Vec<BucketInfo>, S3ClientError> {
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Field {
@@ -91,6 +93,7 @@ pub fn parse_list_buckets(xml: &[u8]) -> Result<Vec<BucketInfo>, S3ClientError> 
     Ok(buckets)
 }
 
+#[optimize(speed)]
 pub fn parse_list_objects(xml: &[u8]) -> Result<ListObjectsPage, S3ClientError> {
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Section {
@@ -237,6 +240,7 @@ pub fn parse_list_objects(xml: &[u8]) -> Result<ListObjectsPage, S3ClientError> 
     Ok(page)
 }
 
+#[optimize(speed)]
 pub fn parse_list_object_versions(xml: &[u8]) -> Result<ListObjectsPage, S3ClientError> {
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Section {
@@ -400,6 +404,7 @@ pub fn parse_bucket_versioning(xml: &[u8]) -> Option<String> {
     extract_xml_tag(xml, "Status")
 }
 
+#[optimize(speed)]
 pub fn serialize_complete_multipart_upload(parts: &[CompletedPartInfo]) -> String {
     let mut xml = String::with_capacity(64 + parts.len() * 80);
     xml.push_str("<CompleteMultipartUpload>");
@@ -422,6 +427,7 @@ pub fn serialize_complete_multipart_upload(parts: &[CompletedPartInfo]) -> Strin
     xml
 }
 
+#[optimize(speed)]
 pub fn serialize_delete_objects(keys: &[(String, Option<String>)], quiet: bool) -> String {
     let mut xml = String::with_capacity(64 + keys.len() * 64);
     xml.push_str("<Delete>");
@@ -443,6 +449,7 @@ pub fn serialize_delete_objects(keys: &[(String, Option<String>)], quiet: bool) 
     xml
 }
 
+#[optimize(speed)]
 pub fn parse_delete_objects_result(xml: &[u8]) -> Result<DeleteObjectsOutput, S3ClientError> {
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Section {
@@ -542,6 +549,7 @@ pub fn parse_delete_objects_result(xml: &[u8]) -> Result<DeleteObjectsOutput, S3
     Ok(out)
 }
 
+#[optimize(size)]
 pub fn parse_s3_error(status: u16, xml: &[u8]) -> S3ClientError {
     let code = extract_xml_tag(xml, "Code").unwrap_or_else(|| format!("HTTP_{status}"));
     let message = extract_xml_tag(xml, "Message")
@@ -585,6 +593,7 @@ fn extract_xml_tag(xml: &[u8], target: &str) -> Option<String> {
     None
 }
 
+#[optimize(speed)]
 #[inline]
 fn parse_u64_fast(bytes: &[u8]) -> u64 {
     let mut val = 0u64;
@@ -611,6 +620,7 @@ fn parse_2_digits(b: &[u8]) -> Option<u32> {
 
 /// Fast-path parser for S3 ISO-8601 UTC timestamps (`YYYY-MM-DDTHH:MM:SS[.frac]Z`),
 /// falling back to `chrono`'s RFC 3339 / RFC 2822 parsers for non-UTC or HTTP-date forms.
+#[optimize(speed)]
 #[inline]
 pub fn parse_s3_timestamp(s: &str) -> Option<DateTime<Utc>> {
     let b = s.as_bytes();
