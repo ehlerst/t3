@@ -68,9 +68,15 @@ fn s3_xml_error(status: StatusCode, code: &str, message: &str) -> Response {
 }
 
 fn compute_md5_hex(data: &[u8]) -> String {
+    use std::fmt::Write as _;
     let mut hasher = Md5::new();
     hasher.update(data);
-    format!("{:x}", hasher.finalize())
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(digest.len() * 2);
+    for b in digest {
+        let _ = write!(hex, "{b:02x}");
+    }
+    hex
 }
 
 fn extract_user_metadata(headers: &HeaderMap) -> HashMap<String, String> {

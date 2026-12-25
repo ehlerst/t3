@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-24
+
+### Changed
+- **Dependency Upgrades (PRs #3–#8):**
+  - Upgraded RustCrypto suite together to `digest 0.11`: `hmac` `0.12.1 → 0.13.0` (`#8`), `sha2` `0.10.9 → 0.11.3` (`#5`), and `md-5` `0.10.6 → 0.11.0` (`#3`), importing `hmac::KeyInit` and updating `strict_s3_conformance` MD5 hex formatting.
+  - Upgraded `quick-xml` `0.37.5 → 0.42.0` (`#7`), updating XML parsers to zero-copy `&str` local names and `Event::GeneralRef` entity decoding while preserving whitespace around XML entities in S3 keys.
+  - Upgraded `walkdir` `2.5.1 → 3.1.1` (`#6`) and `zstd` `0.13.6 → 0.14.6` (`#4`).
+
 ## [0.4.0] - 2026-12-24
 
 ### Added
@@ -64,7 +72,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial release of `t3` (Turbo 3) S3 CLI and parallel sync engine with `x86_64` and `aarch64` Linux/macOS release binaries.
 
-[Unreleased]: https://github.com/ehlerst/t3/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/ehlerst/t3/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/ehlerst/t3/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/ehlerst/t3/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ehlerst/t3/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ehlerst/t3/compare/v0.1.3...v0.2.0

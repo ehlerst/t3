@@ -1,6 +1,6 @@
 use crate::auth::AwsCredentials;
 use chrono::{DateTime, Datelike, Timelike, Utc};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use http::{HeaderMap, HeaderValue};
 use parking_lot::RwLock;
 use sha2::{Digest, Sha256};

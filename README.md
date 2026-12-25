@@ -146,7 +146,7 @@ curl -sSfL https://ehlerst.github.io/t3/install.sh | sh
 ```
 Or install to a custom directory / specific version:
 ```bash
-T3_VERSION=v0.4.0 T3_INSTALL_DIR="$HOME/.local/bin" \
+T3_VERSION=v0.4.1 T3_INSTALL_DIR="$HOME/.local/bin" \
   sh -c "$(curl -sSfL https://raw.githubusercontent.com/ehlerst/t3/main/install.sh)"
 ```
 

@@ -3,51 +3,74 @@ use crate::types::{
 };
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use quick_xml::Reader;
-use quick_xml::events::Event;
+use quick_xml::events::{BytesRef, Event};
 use std::fmt::Write as _;
+
+#[inline]
+fn push_general_ref(out: &mut String, r: &BytesRef<'_>) {
+    match r.as_ref() {
+        "lt" => out.push('<'),
+        "gt" => out.push('>'),
+        "amp" => out.push('&'),
+        "apos" => out.push('\''),
+        "quot" => out.push('"'),
+        _ => {
+            if let Ok(Some(ch)) = r.resolve_char_ref() {
+                out.push(ch);
+            }
+        }
+    }
+}
 
 pub fn parse_list_buckets(xml: &[u8]) -> Result<Vec<BucketInfo>, S3ClientError> {
     #[derive(Clone, Copy, PartialEq, Eq)]
-    enum Tag {
+    enum Field {
         None,
         Name,
         CreationDate,
     }
 
     let mut reader = Reader::from_reader(xml);
-    reader.config_mut().trim_text(true);
     let mut buf = Vec::with_capacity(256);
+    let mut text = String::with_capacity(64);
     let mut buckets = Vec::new();
     let mut in_bucket = false;
-    let mut current_tag = Tag::None;
+    let mut current_tag = Field::None;
     let mut name = String::new();
     let mut creation_date = None;
 
     loop {
         match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e)) => match e.local_name().as_ref() {
-                b"Bucket" => {
-                    in_bucket = true;
-                    name.clear();
-                    creation_date = None;
-                }
-                b"Name" if in_bucket => current_tag = Tag::Name,
-                b"CreationDate" if in_bucket => current_tag = Tag::CreationDate,
-                _ => current_tag = Tag::None,
-            },
-            Ok(Event::Text(e)) if in_bucket => {
-                let txt = e.unescape().unwrap_or_default();
-                match current_tag {
-                    Tag::Name => {
+            Ok(Event::Start(e)) => {
+                text.clear();
+                match e.local_name().as_ref() {
+                    "Bucket" => {
+                        in_bucket = true;
+                        current_tag = Field::None;
                         name.clear();
-                        name.push_str(&txt);
+                        creation_date = None;
                     }
-                    Tag::CreationDate => creation_date = parse_s3_timestamp(&txt),
-                    Tag::None => {}
+                    "Name" if in_bucket => current_tag = Field::Name,
+                    "CreationDate" if in_bucket => current_tag = Field::CreationDate,
+                    _ => current_tag = Field::None,
                 }
             }
+            Ok(Event::Text(e)) if current_tag != Field::None => {
+                text.push_str(&e.xml10_content());
+            }
+            Ok(Event::GeneralRef(r)) if current_tag != Field::None => {
+                push_general_ref(&mut text, &r);
+            }
             Ok(Event::End(e)) => {
-                if e.local_name().as_ref() == b"Bucket" {
+                match current_tag {
+                    Field::Name => {
+                        name.clear();
+                        name.push_str(text.trim());
+                    }
+                    Field::CreationDate => creation_date = parse_s3_timestamp(text.trim()),
+                    Field::None => {}
+                }
+                if e.local_name().as_ref() == "Bucket" {
                     in_bucket = false;
                     if !name.is_empty() {
                         buckets.push(BucketInfo {
@@ -56,7 +79,8 @@ pub fn parse_list_buckets(xml: &[u8]) -> Result<Vec<BucketInfo>, S3ClientError> 
                         });
                     }
                 }
-                current_tag = Tag::None;
+                current_tag = Field::None;
+                text.clear();
             }
             Ok(Event::Eof) => break,
             Err(e) => return Err(S3ClientError::Xml(e.to_string())),
@@ -89,8 +113,8 @@ pub fn parse_list_objects(xml: &[u8]) -> Result<ListObjectsPage, S3ClientError> 
     }
 
     let mut reader = Reader::from_reader(xml);
-    reader.config_mut().trim_text(true);
     let mut buf = Vec::with_capacity(256);
+    let mut text = String::with_capacity(128);
     let mut page = ListObjectsPage {
         objects: Vec::with_capacity(64),
         ..Default::default()
@@ -107,62 +131,71 @@ pub fn parse_list_objects(xml: &[u8]) -> Result<ListObjectsPage, S3ClientError> 
 
     loop {
         match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e)) => match e.local_name().as_ref() {
-                b"Contents" => {
-                    section = Section::Contents;
-                    current_tag = Field::None;
-                    key.clear();
-                    size = 0;
-                    last_modified = None;
-                    etag = None;
-                    storage_class = None;
+            Ok(Event::Start(e)) => {
+                text.clear();
+                match e.local_name().as_ref() {
+                    "Contents" => {
+                        section = Section::Contents;
+                        current_tag = Field::None;
+                        key.clear();
+                        size = 0;
+                        last_modified = None;
+                        etag = None;
+                        storage_class = None;
+                    }
+                    "CommonPrefixes" => {
+                        section = Section::CommonPrefixes;
+                        current_tag = Field::None;
+                        prefix_val.clear();
+                    }
+                    "Key" if section == Section::Contents => current_tag = Field::Key,
+                    "Size" if section == Section::Contents => current_tag = Field::Size,
+                    "LastModified" if section == Section::Contents => {
+                        current_tag = Field::LastModified
+                    }
+                    "ETag" if section == Section::Contents => current_tag = Field::ETag,
+                    "StorageClass" if section == Section::Contents => {
+                        current_tag = Field::StorageClass
+                    }
+                    "Prefix" if section == Section::CommonPrefixes => current_tag = Field::Prefix,
+                    "IsTruncated" if section == Section::Root => current_tag = Field::IsTruncated,
+                    "NextContinuationToken" | "NextMarker" if section == Section::Root => {
+                        current_tag = Field::NextToken;
+                    }
+                    _ => current_tag = Field::None,
                 }
-                b"CommonPrefixes" => {
-                    section = Section::CommonPrefixes;
-                    current_tag = Field::None;
-                    prefix_val.clear();
-                }
-                b"Key" if section == Section::Contents => current_tag = Field::Key,
-                b"Size" if section == Section::Contents => current_tag = Field::Size,
-                b"LastModified" if section == Section::Contents => {
-                    current_tag = Field::LastModified
-                }
-                b"ETag" if section == Section::Contents => current_tag = Field::ETag,
-                b"StorageClass" if section == Section::Contents => {
-                    current_tag = Field::StorageClass
-                }
-                b"Prefix" if section == Section::CommonPrefixes => current_tag = Field::Prefix,
-                b"IsTruncated" if section == Section::Root => current_tag = Field::IsTruncated,
-                b"NextContinuationToken" | b"NextMarker" if section == Section::Root => {
-                    current_tag = Field::NextToken;
-                }
-                _ => current_tag = Field::None,
-            },
+            }
             Ok(Event::Text(e)) if current_tag != Field::None => {
-                let txt = e.unescape().unwrap_or_default();
+                text.push_str(&e.xml10_content());
+            }
+            Ok(Event::GeneralRef(r)) if current_tag != Field::None => {
+                push_general_ref(&mut text, &r);
+            }
+            Ok(Event::End(e)) => {
                 match current_tag {
                     Field::Key => {
                         key.clear();
-                        key.push_str(&txt);
+                        key.push_str(&text);
                     }
-                    Field::Size => size = parse_u64_fast(txt.as_bytes()),
-                    Field::LastModified => last_modified = parse_s3_timestamp(&txt),
-                    Field::ETag => etag = Some(txt.trim_matches('"').to_string()),
-                    Field::StorageClass => storage_class = Some(txt.into_owned()),
+                    Field::Size => size = parse_u64_fast(text.trim().as_bytes()),
+                    Field::LastModified => last_modified = parse_s3_timestamp(text.trim()),
+                    Field::ETag => etag = Some(text.trim().trim_matches('"').to_string()),
+                    Field::StorageClass => storage_class = Some(text.trim().to_string()),
                     Field::Prefix => {
                         prefix_val.clear();
-                        prefix_val.push_str(&txt);
+                        prefix_val.push_str(&text);
                     }
-                    Field::IsTruncated => page.is_truncated = txt.as_ref() == "true",
-                    Field::NextToken if !txt.is_empty() => {
-                        page.next_continuation_token = Some(txt.into_owned());
+                    Field::IsTruncated => page.is_truncated = text.trim() == "true",
+                    Field::NextToken => {
+                        let tok = text.trim();
+                        if !tok.is_empty() {
+                            page.next_continuation_token = Some(tok.to_string());
+                        }
                     }
                     _ => {}
                 }
-            }
-            Ok(Event::End(e)) => {
                 match e.local_name().as_ref() {
-                    b"Contents" => {
+                    "Contents" => {
                         section = Section::Root;
                         page.objects.push(ObjectInfo {
                             key: std::mem::take(&mut key),
@@ -175,7 +208,7 @@ pub fn parse_list_objects(xml: &[u8]) -> Result<ListObjectsPage, S3ClientError> 
                             is_delete_marker: false,
                         });
                     }
-                    b"CommonPrefixes" => {
+                    "CommonPrefixes" => {
                         section = Section::Root;
                         if !prefix_val.is_empty() {
                             page.common_prefixes.push(std::mem::take(&mut prefix_val));
@@ -184,6 +217,7 @@ pub fn parse_list_objects(xml: &[u8]) -> Result<ListObjectsPage, S3ClientError> 
                     _ => {}
                 }
                 current_tag = Field::None;
+                text.clear();
             }
             Ok(Event::Eof) => break,
             Err(e) => return Err(S3ClientError::Xml(e.to_string())),
@@ -227,8 +261,8 @@ pub fn parse_list_object_versions(xml: &[u8]) -> Result<ListObjectsPage, S3Clien
     }
 
     let mut reader = Reader::from_reader(xml);
-    reader.config_mut().trim_text(true);
     let mut buf = Vec::with_capacity(256);
+    let mut text = String::with_capacity(128);
     let mut page = ListObjectsPage {
         objects: Vec::with_capacity(64),
         ..Default::default()
@@ -246,70 +280,86 @@ pub fn parse_list_object_versions(xml: &[u8]) -> Result<ListObjectsPage, S3Clien
 
     loop {
         match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e)) => match e.local_name().as_ref() {
-                b"Version" => {
-                    section = Section::Version;
-                    current_tag = Field::None;
-                    key.clear();
-                    size = 0;
-                    last_modified = None;
-                    etag = None;
-                    storage_class = None;
-                    version_id = None;
-                    is_latest = None;
+            Ok(Event::Start(e)) => {
+                text.clear();
+                match e.local_name().as_ref() {
+                    "Version" => {
+                        section = Section::Version;
+                        current_tag = Field::None;
+                        key.clear();
+                        size = 0;
+                        last_modified = None;
+                        etag = None;
+                        storage_class = None;
+                        version_id = None;
+                        is_latest = None;
+                    }
+                    "DeleteMarker" => {
+                        section = Section::DeleteMarker;
+                        current_tag = Field::None;
+                        key.clear();
+                        size = 0;
+                        last_modified = None;
+                        etag = None;
+                        storage_class = None;
+                        version_id = None;
+                        is_latest = None;
+                    }
+                    "Key" if section != Section::Root => current_tag = Field::Key,
+                    "Size" if section == Section::Version => current_tag = Field::Size,
+                    "LastModified" if section != Section::Root => current_tag = Field::LastModified,
+                    "ETag" if section == Section::Version => current_tag = Field::ETag,
+                    "StorageClass" if section == Section::Version => {
+                        current_tag = Field::StorageClass
+                    }
+                    "VersionId" if section != Section::Root => current_tag = Field::VersionId,
+                    "IsLatest" if section != Section::Root => current_tag = Field::IsLatest,
+                    "IsTruncated" if section == Section::Root => current_tag = Field::IsTruncated,
+                    "NextKeyMarker" if section == Section::Root => {
+                        current_tag = Field::NextKeyMarker
+                    }
+                    "NextVersionIdMarker" if section == Section::Root => {
+                        current_tag = Field::NextVersionIdMarker;
+                    }
+                    _ => current_tag = Field::None,
                 }
-                b"DeleteMarker" => {
-                    section = Section::DeleteMarker;
-                    current_tag = Field::None;
-                    key.clear();
-                    size = 0;
-                    last_modified = None;
-                    etag = None;
-                    storage_class = None;
-                    version_id = None;
-                    is_latest = None;
-                }
-                b"Key" if section != Section::Root => current_tag = Field::Key,
-                b"Size" if section == Section::Version => current_tag = Field::Size,
-                b"LastModified" if section != Section::Root => current_tag = Field::LastModified,
-                b"ETag" if section == Section::Version => current_tag = Field::ETag,
-                b"StorageClass" if section == Section::Version => current_tag = Field::StorageClass,
-                b"VersionId" if section != Section::Root => current_tag = Field::VersionId,
-                b"IsLatest" if section != Section::Root => current_tag = Field::IsLatest,
-                b"IsTruncated" if section == Section::Root => current_tag = Field::IsTruncated,
-                b"NextKeyMarker" if section == Section::Root => current_tag = Field::NextKeyMarker,
-                b"NextVersionIdMarker" if section == Section::Root => {
-                    current_tag = Field::NextVersionIdMarker;
-                }
-                _ => current_tag = Field::None,
-            },
+            }
             Ok(Event::Text(e)) if current_tag != Field::None => {
-                let txt = e.unescape().unwrap_or_default();
+                text.push_str(&e.xml10_content());
+            }
+            Ok(Event::GeneralRef(r)) if current_tag != Field::None => {
+                push_general_ref(&mut text, &r);
+            }
+            Ok(Event::End(e)) => {
                 match current_tag {
                     Field::Key => {
                         key.clear();
-                        key.push_str(&txt);
+                        key.push_str(&text);
                     }
-                    Field::Size => size = parse_u64_fast(txt.as_bytes()),
-                    Field::LastModified => last_modified = parse_s3_timestamp(&txt),
-                    Field::ETag => etag = Some(txt.trim_matches('"').to_string()),
-                    Field::StorageClass => storage_class = Some(txt.into_owned()),
-                    Field::VersionId => version_id = Some(txt.into_owned()),
-                    Field::IsLatest => is_latest = Some(txt.as_ref() == "true"),
-                    Field::IsTruncated => page.is_truncated = txt.as_ref() == "true",
-                    Field::NextKeyMarker if !txt.is_empty() => {
-                        page.next_continuation_token = Some(txt.into_owned());
+                    Field::Size => size = parse_u64_fast(text.trim().as_bytes()),
+                    Field::LastModified => last_modified = parse_s3_timestamp(text.trim()),
+                    Field::ETag => etag = Some(text.trim().trim_matches('"').to_string()),
+                    Field::StorageClass => storage_class = Some(text.trim().to_string()),
+                    Field::VersionId => version_id = Some(text.trim().to_string()),
+                    Field::IsLatest => is_latest = Some(text.trim() == "true"),
+                    Field::IsTruncated => page.is_truncated = text.trim() == "true",
+                    Field::NextKeyMarker => {
+                        let tok = text.trim();
+                        if !tok.is_empty() {
+                            page.next_continuation_token = Some(tok.to_string());
+                        }
                     }
-                    Field::NextVersionIdMarker if !txt.is_empty() => {
-                        page.next_version_id_marker = Some(txt.into_owned());
+                    Field::NextVersionIdMarker => {
+                        let tok = text.trim();
+                        if !tok.is_empty() {
+                            page.next_version_id_marker = Some(tok.to_string());
+                        }
                     }
                     _ => {}
                 }
-            }
-            Ok(Event::End(e)) => {
                 let local = e.local_name();
-                if local.as_ref() == b"Version" || local.as_ref() == b"DeleteMarker" {
-                    let is_dm = local.as_ref() == b"DeleteMarker";
+                if local.as_ref() == "Version" || local.as_ref() == "DeleteMarker" {
+                    let is_dm = local.as_ref() == "DeleteMarker";
                     section = Section::Root;
                     page.objects.push(ObjectInfo {
                         key: std::mem::take(&mut key),
@@ -323,6 +373,7 @@ pub fn parse_list_object_versions(xml: &[u8]) -> Result<ListObjectsPage, S3Clien
                     });
                 }
                 current_tag = Field::None;
+                text.clear();
             }
             Ok(Event::Eof) => break,
             Err(e) => return Err(S3ClientError::Xml(e.to_string())),
@@ -401,76 +452,86 @@ pub fn parse_delete_objects_result(xml: &[u8]) -> Result<DeleteObjectsOutput, S3
     }
 
     #[derive(Clone, Copy, PartialEq, Eq)]
-    enum Tag {
+    enum Field {
         None,
         Key,
         MessageOrCode,
     }
 
     let mut reader = Reader::from_reader(xml);
-    reader.config_mut().trim_text(true);
     let mut buf = Vec::with_capacity(256);
+    let mut text = String::with_capacity(128);
     let mut out = DeleteObjectsOutput {
         deleted: Vec::new(),
         errors: Vec::new(),
     };
     let mut section = Section::Root;
-    let mut current_tag = Tag::None;
+    let mut current_tag = Field::None;
     let mut key = String::new();
     let mut msg = String::new();
 
     loop {
         match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e)) => match e.local_name().as_ref() {
-                b"Deleted" => {
-                    section = Section::Deleted;
-                    current_tag = Tag::None;
-                    key.clear();
-                }
-                b"Error" => {
-                    section = Section::Error;
-                    current_tag = Tag::None;
-                    key.clear();
-                    msg.clear();
-                }
-                b"Key" if section != Section::Root => current_tag = Tag::Key,
-                b"Message" | b"Code" if section == Section::Error => {
-                    current_tag = Tag::MessageOrCode;
-                }
-                _ => current_tag = Tag::None,
-            },
-            Ok(Event::Text(e)) if current_tag != Tag::None => {
-                let txt = e.unescape().unwrap_or_default();
-                match current_tag {
-                    Tag::Key => {
+            Ok(Event::Start(e)) => {
+                text.clear();
+                match e.local_name().as_ref() {
+                    "Deleted" => {
+                        section = Section::Deleted;
+                        current_tag = Field::None;
                         key.clear();
-                        key.push_str(&txt);
                     }
-                    Tag::MessageOrCode => {
-                        if !msg.is_empty() {
-                            msg.push_str(": ");
-                        }
-                        msg.push_str(&txt);
+                    "Error" => {
+                        section = Section::Error;
+                        current_tag = Field::None;
+                        key.clear();
+                        msg.clear();
                     }
-                    Tag::None => {}
+                    "Key" if section != Section::Root => current_tag = Field::Key,
+                    "Message" | "Code" if section == Section::Error => {
+                        current_tag = Field::MessageOrCode;
+                    }
+                    _ => current_tag = Field::None,
                 }
             }
+            Ok(Event::Text(e)) if current_tag != Field::None => {
+                text.push_str(&e.xml10_content());
+            }
+            Ok(Event::GeneralRef(r)) if current_tag != Field::None => {
+                push_general_ref(&mut text, &r);
+            }
             Ok(Event::End(e)) => {
+                match current_tag {
+                    Field::Key => {
+                        key.clear();
+                        key.push_str(&text);
+                    }
+                    Field::MessageOrCode => {
+                        let part = text.trim();
+                        if !part.is_empty() {
+                            if !msg.is_empty() {
+                                msg.push_str(": ");
+                            }
+                            msg.push_str(part);
+                        }
+                    }
+                    Field::None => {}
+                }
                 match e.local_name().as_ref() {
-                    b"Deleted" => {
+                    "Deleted" => {
                         section = Section::Root;
                         if !key.is_empty() {
                             out.deleted.push(std::mem::take(&mut key));
                         }
                     }
-                    b"Error" => {
+                    "Error" => {
                         section = Section::Root;
                         out.errors
                             .push((std::mem::take(&mut key), std::mem::take(&mut msg)));
                     }
                     _ => {}
                 }
-                current_tag = Tag::None;
+                current_tag = Field::None;
+                text.clear();
             }
             Ok(Event::Eof) => break,
             Err(e) => return Err(S3ClientError::Xml(e.to_string())),
@@ -494,23 +555,26 @@ pub fn parse_s3_error(status: u16, xml: &[u8]) -> S3ClientError {
 
 fn extract_xml_tag(xml: &[u8], target: &str) -> Option<String> {
     let mut reader = Reader::from_reader(xml);
-    reader.config_mut().trim_text(true);
     let mut buf = Vec::with_capacity(128);
+    let mut text = String::new();
     let mut in_target = false;
-    let target_bytes = target.as_bytes();
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(e)) => {
-                if e.local_name().as_ref() == target_bytes {
+                if e.local_name().as_ref() == target {
                     in_target = true;
+                    text.clear();
                 }
             }
             Ok(Event::Text(e)) if in_target => {
-                return Some(e.unescape().unwrap_or_default().into_owned());
+                text.push_str(&e.xml10_content());
+            }
+            Ok(Event::GeneralRef(r)) if in_target => {
+                push_general_ref(&mut text, &r);
             }
             Ok(Event::End(e)) => {
-                if e.local_name().as_ref() == target_bytes {
-                    in_target = false;
+                if in_target && e.local_name().as_ref() == target {
+                    return Some(text.trim().to_string());
                 }
             }
             Ok(Event::Eof) | Err(_) => break,
@@ -606,4 +670,32 @@ pub fn parse_s3_timestamp(s: &str) -> Option<DateTime<Utc>> {
                 .map(|dt| dt.with_timezone(&Utc))
                 .ok()
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_list_objects_with_xml_entities() {
+        let xml = br#"<?xml version="1.0" encoding="UTF-8"?>
+<ListBucketResult>
+  <Name>my-bucket</Name>
+  <IsTruncated>false</IsTruncated>
+  <Contents>
+    <Key>dir/a&amp;b&apos;s &quot;file&quot;.txt</Key>
+    <LastModified>2026-12-24T12:00:00.123Z</LastModified>
+    <ETag>&quot;deadbeef1234&quot;</ETag>
+    <Size>4096</Size>
+    <StorageClass>STANDARD</StorageClass>
+  </Contents>
+</ListBucketResult>"#;
+
+        let page = parse_list_objects(xml).unwrap();
+        assert_eq!(page.objects.len(), 1);
+        assert_eq!(page.objects[0].key, "dir/a&b's \"file\".txt");
+        assert_eq!(page.objects[0].etag.as_deref(), Some("deadbeef1234"));
+        assert_eq!(page.objects[0].size, 4096);
+        assert_eq!(page.objects[0].storage_class.as_deref(), Some("STANDARD"));
+    }
 }
