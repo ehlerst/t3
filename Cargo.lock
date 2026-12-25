@@ -1773,7 +1773,7 @@ dependencies = [
 
 [[package]]
 name = "t3-benchmarks"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "axum",
  "bytes",
@@ -1794,7 +1794,7 @@ dependencies = [
 
 [[package]]
 name = "t3-cli"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1807,7 +1807,7 @@ dependencies = [
 
 [[package]]
 name = "t3-core"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1834,7 +1834,7 @@ dependencies = [
 
 [[package]]
 name = "t3-s3-client"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -1861,7 +1861,7 @@ dependencies = [
 
 [[package]]
 name = "t3-storage"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "bytes",
  "chrono",
@@ -1878,7 +1878,7 @@ dependencies = [
 
 [[package]]
 name = "t3-telemetry"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "chrono",
  "indicatif",

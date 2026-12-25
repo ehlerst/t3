@@ -3,7 +3,7 @@
 > `t3` (Turbo 3) is an ultra-fast, memory-safe S3 client and 100% drop-in `s5cmd` replacement written in Rust — sister project to [RustStack](https://github.com/ehlerst/ruststack). Designed to saturate 40–100 Gbps links and NVMe arrays while using a fraction of the memory of `s5cmd` and running up to 100x faster than `aws s3`.
 
 ## Quick Facts
-- **Toolchain & Optimizations**: Built on Rust `1.100.1` (Edition `2024`) with stabilized `std::alloc::Allocator` (`SlabAllocator` zero-copy multipart slab recycling), `std::mem::DropGuard` partial-file rollback, fat LTO, and `-Cprofile-sample-use` PGO support
+- **Toolchain & Optimizations**: Built on Rust `1.101.0` (Edition `2024`) with per-function `#[optimize(speed|size)]`, async `#[inline]`, `trim-paths = "all"`, stabilized `std::alloc::Allocator` (`SlabAllocator` zero-copy multipart slab recycling), `std::mem::DropGuard` partial-file rollback, fat LTO, and `-Cprofile-sample-use` PGO support
 - **Startup Time**: ~1.5 ms cold start (~15x faster than `s5cmd`, ~300x faster than `aws-cli`)
 - **Idle / Small Transfer Memory**: ~4.5 MiB RSS
 - **Drop-In `s5cmd` CLI Compatibility**: Supports all 17 subcommands (`cp`, `mv`, `sync`, `tar-sync`, `exists`, `ls`, `rm`, `run`, `cat`, `pipe`, `head`, `du`, `mb`, `rb`, `presign`, `select`, `bucket-version`, `version`) and global flags (`--numworkers`, `--endpoint-url`, `--stat`, `--json`, `--json-stats`, `--dry-run`)

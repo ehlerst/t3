@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
+### Changed
+- **Rust 1.101.0 Toolchain & GitHub Actions (`#9`, `#10`):** Upgraded `rust-toolchain.toml`, `Cargo.toml` MSRV, `AGENTS.md`, and all GitHub Actions workflows to Rust `1.101.0`.
+- **Rust 1.101.0 Per-Function Optimizations & Trimmed Release Builds (`#11`):**
+  - Enabled Cargo 1.101.0 `trim-paths = "all"` (RFC 3127) in `[profile.release]` to strip embedded host paths for smaller, reproducible release binaries.
+  - Annotated hot data-plane functions (`SigV4Signer`, S3 XML parsers/serializers, `SlabAllocator`, `BufferPool`, `PositionalReader`, `PreallocatedWriter`, `GlobFilter::matches`, `SelectQuery`, `TelemetryStats`) with `#[optimize(speed)]` and hot async data-plane entrypoints (`S3Client::execute_raw`, `BufferPool::{acquire, acquire_uninit}`) with `#[inline]`.
+  - Annotated cold CLI/startup/auth/error/formatting paths with `#[optimize(size)]` and added a stack-allocated `[(&str, &str); 12]` header sort fast path in `SigV4Signer::sign_request`.
+
 ## [0.4.1] - 2026-12-24
 
 ### Changed
@@ -72,7 +81,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial release of `t3` (Turbo 3) S3 CLI and parallel sync engine with `x86_64` and `aarch64` Linux/macOS release binaries.
 
-[Unreleased]: https://github.com/ehlerst/t3/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/ehlerst/t3/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/ehlerst/t3/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/ehlerst/t3/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/ehlerst/t3/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ehlerst/t3/compare/v0.2.0...v0.3.0

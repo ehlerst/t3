@@ -146,7 +146,7 @@ curl -sSfL https://ehlerst.github.io/t3/install.sh | sh
 ```
 Or install to a custom directory / specific version:
 ```bash
-T3_VERSION=v0.4.1 T3_INSTALL_DIR="$HOME/.local/bin" \
+T3_VERSION=v0.5.0 T3_INSTALL_DIR="$HOME/.local/bin" \
   sh -c "$(curl -sSfL https://raw.githubusercontent.com/ehlerst/t3/main/install.sh)"
 ```
 
@@ -155,7 +155,7 @@ T3_VERSION=v0.4.1 T3_INSTALL_DIR="$HOME/.local/bin" \
 # Homebrew formula
 brew install --formula https://raw.githubusercontent.com/ehlerst/t3/main/Formula/t3.rb
 
-# Cargo (from crates.io or source — Rust 1.100.1+)
+# Cargo (from crates.io or source — Rust 1.101.0+)
 cargo install t3-cli
 # Optional PGO build (Rust 1.100 -Cprofile-sample-use or instrumented PGO):
 ./scripts/build-pgo.sh instrumented
