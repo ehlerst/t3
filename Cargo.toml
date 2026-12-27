@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.5.1"
 edition = "2024"
 rust-version = "1.101.0"
 authors = ["RustStack Contributors"]
@@ -27,10 +27,10 @@ unused_workspace_dependencies = "warn"
 
 [workspace.dependencies]
 # Internal crates
-t3-telemetry = { version = "0.5.0", path = "crates/t3-telemetry" }
-t3-s3-client = { version = "0.5.0", path = "crates/t3-s3-client" }
-t3-storage = { version = "0.5.0", path = "crates/t3-storage" }
-t3-core = { version = "0.5.0", path = "crates/t3-core" }
+t3-telemetry = { version = "0.5.1", path = "crates/t3-telemetry" }
+t3-s3-client = { version = "0.5.1", path = "crates/t3-s3-client" }
+t3-storage = { version = "0.5.1", path = "crates/t3-storage" }
+t3-core = { version = "0.5.1", path = "crates/t3-core" }
 
 # Async & HTTP runtime
 tokio = { version = "1.43", features = ["full"] }
@@ -41,27 +41,27 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 # Serialization & Formats
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-quick-xml = { version = "0.42", features = ["serialize"] }
+quick-xml = { version = "0.43", features = ["serialize"] }
 form_urlencoded = "1.2"
 url = "2.5"
 
 # Cryptography, Checksums & Utilities
 chrono = { version = "0.4", features = ["serde"] }
 dashmap = "6.1"
-parking_lot = "0.12"
+parking_lot = "0.13"
 md-5 = "0.11"
 sha2 = "0.11"
 hmac = "0.13"
 crc32fast = "1.4"
 hex = "0.4"
-base64 = "0.22"
+base64 = "0.23"
 regex = "1.11"
 thiserror = "2.0"
 anyhow = "1.0"
 clap = { version = "4.5", features = ["derive", "env"] }
 fastrand = "2.3"
 walkdir = "3.1"
-indicatif = "0.17"
+indicatif = "0.18"
 libc = "0.2"
 tar = "0.4"
 flate2 = "1.1"

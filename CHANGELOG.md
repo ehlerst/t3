@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-27
+
+### Changed
+- **Dependency & CI Upgrades (`#12`–`#17`):**
+  - Upgraded `tokio` `1.54.2 → 1.55.1` (`#17`), `parking_lot` `0.12.5 → 0.13.0` (`#16`), `quick-xml` `0.42.0 → 0.43.0` (`#15`), `base64` `0.22.1 → 0.23.1` (`#14`), and `indicatif` `0.17.11 → 0.18.6` (`#13`).
+  - Updated SHA-pinned `softprops/action-gh-release` to `v3.1.0` (`#12`).
+
 ## [0.5.0] - 2026-12-25
 
 ### Changed
@@ -81,7 +88,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial release of `t3` (Turbo 3) S3 CLI and parallel sync engine with `x86_64` and `aarch64` Linux/macOS release binaries.
 
-[Unreleased]: https://github.com/ehlerst/t3/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/ehlerst/t3/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/ehlerst/t3/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/ehlerst/t3/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/ehlerst/t3/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/ehlerst/t3/compare/v0.3.0...v0.4.0
