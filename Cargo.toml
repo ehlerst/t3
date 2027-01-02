@@ -69,7 +69,7 @@ lz4_flex = { version = "0.11", features = ["frame"] }
 zstd = "0.14"
 
 # Dev & Benchmarks
-criterion = { version = "0.5", features = ["async_tokio", "html_reports"] }
+criterion = { version = "0.8", features = ["async_tokio", "html_reports"] }
 tempfile = "3.16"
 axum = { version = "0.8", features = ["tokio", "http2"] }
 
